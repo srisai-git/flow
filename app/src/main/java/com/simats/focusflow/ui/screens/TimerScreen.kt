@@ -86,6 +86,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -966,6 +968,43 @@ private fun SessionHistorySheet(
     }
 }
 
+private fun formatRecentSessionDate(rawDate: String): String {
+    if (rawDate.isBlank()) return "Recent"
+    val clean = rawDate.trim()
+    val parsedDate = try {
+        when {
+            clean.contains("T") -> SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).parse(clean.substringBefore("."))
+            clean.length >= 19 -> SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).parse(clean.take(19))
+            clean.length == 16 -> SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).parse(clean)
+            clean.length == 10 -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(clean)
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
+    if (parsedDate == null) {
+        return if (clean.length >= 16) clean.substring(0, 16) else clean
+    }
+
+    val nowCal = Calendar.getInstance()
+    val sessionCal = Calendar.getInstance().apply { time = parsedDate }
+
+    val isSameYear = nowCal.get(Calendar.YEAR) == sessionCal.get(Calendar.YEAR)
+    val isToday = isSameYear && nowCal.get(Calendar.DAY_OF_YEAR) == sessionCal.get(Calendar.DAY_OF_YEAR)
+
+    val yestCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val isYesterday = isSameYear && yestCal.get(Calendar.DAY_OF_YEAR) == sessionCal.get(Calendar.DAY_OF_YEAR)
+
+    val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
+    val timeStr = timeFormat.format(parsedDate)
+
+    return when {
+        isToday -> "Today, $timeStr"
+        isYesterday -> "Yesterday, $timeStr"
+        isSameYear -> SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(parsedDate)
+        else -> SimpleDateFormat("MMM d, yyyy, h:mm a", Locale.getDefault()).format(parsedDate)
+    }
+}
+
 @Composable
 private fun FocusSessionItemCard(session: FocusSessionRecord) {
     val colors = FocusFlowTheme.colors
@@ -1015,8 +1054,10 @@ private fun FocusSessionItemCard(session: FocusSessionRecord) {
                         "Deep Work"
                     }
 
+                    val dateToDisplay = formatRecentSessionDate(session.completedAt.ifBlank { session.startedAt })
+
                     Text(
-                        text = "$tag • ${session.startedAt.ifBlank { "Recent" }}",
+                        text = "$tag • $dateToDisplay",
                         fontSize = 11.sp,
                         color = colors.textMuted
                     )

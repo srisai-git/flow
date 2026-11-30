@@ -36,6 +36,12 @@ class StreakRepository(
                 instance ?: StreakRepository().also { instance = it }
             }
         }
+
+        fun invalidateCache() {
+            cachedStreakTime = 0L
+            cachedStreakData = null
+            cachedStreakUserId = -1
+        }
     }
 
     suspend fun getStreaks(userId: Int): Result<StreakData> = withContext(Dispatchers.IO) {

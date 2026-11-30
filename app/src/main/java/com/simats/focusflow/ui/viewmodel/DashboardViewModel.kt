@@ -50,21 +50,25 @@ class DashboardViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             ProductivityRepository.sessionLoggedEventFlow.collect {
+                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
                 loadDashboard(showLoadingIndicator = false)
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             com.simats.focusflow.data.local.FocusSessionDatabase.sessionTableChangedFlow.collect {
+                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
                 loadDashboard(showLoadingIndicator = false)
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             com.simats.focusflow.data.local.FocusSessionDatabase.taskTableChangedFlow.collect {
+                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
                 loadDashboard(showLoadingIndicator = false)
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
             ProductivityRepository.habitTableChangedFlow.collect {
+                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
                 loadDashboard(showLoadingIndicator = false)
             }
         }
@@ -162,6 +166,7 @@ class DashboardViewModel(
             val localTasks = appContext?.let { FocusSessionDatabase.getInstance(it).getLocalTasks(currentUserId) } ?: emptyList()
             val localCompletedIds = localTasks.filter { it.isCompleted }.map { it.id }.toSet()
             val pendingLocalPriority = localTasks.filter { !it.isCompleted }
+            val streakData = com.simats.focusflow.data.repository.StreakRepository.getInstance().getStreaks(currentUserId).getOrNull()
 
             withContext(Dispatchers.Main) {
                 result.fold(
@@ -172,12 +177,14 @@ class DashboardViewModel(
                             .distinctBy { it.id }
                             .sortedWith(compareBy({ when (it.priority.lowercase()) { "high" -> 0; "medium" -> 1; else -> 2 } }, { -it.id }))
                             .take(3)
+                        val effectiveStreak = streakData?.currentStreak ?: data.streakDays
+                        val effectiveLongest = streakData?.longestStreak ?: data.longestStreak
                         val finalData = if (data.userName.isNotBlank()) {
-                            data.copy(focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority)
+                            data.copy(focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority, streakDays = effectiveStreak, longestStreak = effectiveLongest)
                         } else if (sessionName.isNotBlank()) {
-                            data.copy(userName = sessionName, focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority)
+                            data.copy(userName = sessionName, focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority, streakDays = effectiveStreak, longestStreak = effectiveLongest)
                         } else {
-                            data.copy(userName = "User", focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority)
+                            data.copy(userName = "User", focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority, streakDays = effectiveStreak, longestStreak = effectiveLongest)
                         }
                         _uiState.update {
                             it.copy(
@@ -194,10 +201,12 @@ class DashboardViewModel(
                             .sortedWith(compareBy({ when (it.priority.lowercase()) { "high" -> 0; "medium" -> 1; else -> 2 } }, { -it.id }))
                             .take(3)
                         _uiState.update { current ->
+                            val effectiveStreak = streakData?.currentStreak ?: current.data.streakDays
+                            val effectiveLongest = streakData?.longestStreak ?: current.data.longestStreak
                             val resolvedGoal = if (localGoalMinutes > 0) localGoalMinutes else current.data.focusGoalMinutes
                             current.copy(
                                 isLoading = false,
-                                data = current.data.copy(userName = fallbackName, focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority),
+                                data = current.data.copy(userName = fallbackName, focusGoalMinutes = resolvedGoal, priorityTasks = filteredPriority, streakDays = effectiveStreak, longestStreak = effectiveLongest),
                                 userAvatar = sessionAvatar,
                                 errorMessage = err.localizedMessage
                             )

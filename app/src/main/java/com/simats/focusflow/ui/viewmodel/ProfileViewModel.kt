@@ -72,6 +72,7 @@ class ProfileViewModel(
     private fun refreshLocalStats() {
         val ctx = appContext ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            StreakRepository.invalidateCache()
             val localTotalMins = try {
                 FocusSessionDatabase.getInstance(ctx).getTotalFocusMinutes(currentUserId)
             } catch (_: Exception) { 0 }

@@ -160,10 +160,12 @@ class TimerViewModel(
 
             val distinctLocal = deduplicateSessionRecords(
                 rawLocalSessions.filter { it.userId == currentUserId && !it.sessionType.contains("break", ignoreCase = true) }
-            )
+            ).sortedByDescending { it.completedAt.ifBlank { it.startedAt } }
 
             if (distinctLocal.isNotEmpty()) {
-                val localTodayCount = distinctLocal.count { it.startedAt.startsWith(todayPrefix) }
+                val localTodayCount = distinctLocal.count {
+                    it.completedAt.startsWith(todayPrefix) || it.startedAt.startsWith(todayPrefix)
+                }
                 withContext(Dispatchers.Main) {
                     _uiState.update { current ->
                         current.copy(
@@ -185,9 +187,11 @@ class TimerViewModel(
                     onSuccess = { list ->
                         val distinct = deduplicateSessionRecords(
                             (distinctLocal + list).filter { it.userId == currentUserId && !it.sessionType.contains("break", ignoreCase = true) }
-                        )
+                        ).sortedByDescending { it.completedAt.ifBlank { it.startedAt } }
 
-                        val todayCount = distinct.count { it.startedAt.startsWith(todayPrefix) }
+                        val todayCount = distinct.count {
+                            it.completedAt.startsWith(todayPrefix) || it.startedAt.startsWith(todayPrefix)
+                        }
                         _uiState.update { current ->
                             current.copy(
                                 recentSessions = distinct,
