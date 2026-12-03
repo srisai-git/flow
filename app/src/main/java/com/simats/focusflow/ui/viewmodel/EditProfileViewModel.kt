@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 data class EditProfileUiState(
+    val userId: Int = 1,
     val name: String = "",
     val email: String = "",
     val bio: String = "",
@@ -63,14 +64,16 @@ class EditProfileViewModel(
                     val sessionName = session?.userName
                     val sessionEmail = session?.userEmail
                     val sessionBio = session?.userBio
-                    val sessionAvatar = session?.userAvatar
+                    val sessionAvatar = ProfileImageManager.normalizeAvatarUrl(session?.userAvatar ?: "")
+                    val remoteAvatar = ProfileImageManager.normalizeAvatarUrl(p.avatar)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            userId = currentUserId,
                             name = if (!sessionName.isNullOrBlank()) sessionName else p.name,
                             email = if (!sessionEmail.isNullOrBlank()) sessionEmail else p.email,
                             bio = if (!sessionBio.isNullOrBlank()) sessionBio else p.bio,
-                            avatar = if (!sessionAvatar.isNullOrBlank()) sessionAvatar else if (p.avatar.isNotBlank()) p.avatar else ""
+                            avatar = if (sessionAvatar.isNotBlank()) sessionAvatar else if (remoteAvatar.isNotBlank()) remoteAvatar else ""
                         )
                     }
                 },
@@ -185,7 +188,11 @@ class EditProfileViewModel(
 
             withContext(Dispatchers.Main) {
                 result.fold(
-                    onSuccess = {
+                    onSuccess = { updated ->
+                        val remoteUrl = ProfileImageManager.normalizeAvatarUrl(updated.avatar)
+                        if (remoteUrl.startsWith("http") && avatar.startsWith("/") && File(avatar).exists()) {
+                            ProfileImageManager.recordCachedAvatarUrl(context, currentUserId, remoteUrl)
+                        }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -248,7 +255,11 @@ class EditProfileViewModel(
 
             withContext(Dispatchers.Main) {
                 result.fold(
-                    onSuccess = {
+                    onSuccess = { updated ->
+                        val remoteUrl = ProfileImageManager.normalizeAvatarUrl(updated.avatar)
+                        if (context != null && remoteUrl.startsWith("http") && avatar.startsWith("/") && File(avatar).exists()) {
+                            ProfileImageManager.recordCachedAvatarUrl(context, currentUserId, remoteUrl)
+                        }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,

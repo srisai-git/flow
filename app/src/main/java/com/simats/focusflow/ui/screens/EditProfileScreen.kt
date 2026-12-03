@@ -208,7 +208,7 @@ fun EditProfileScreen(
                                         .clip(CircleShape)
                                 )
                             } else if (isImage) {
-                                val imageModel = ProfileImageManager.resolveImageModel(context, avatarStr)
+                                val imageModel = ProfileImageManager.resolveImageModel(context, avatarStr, state.userId)
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
                                         .data(imageModel)

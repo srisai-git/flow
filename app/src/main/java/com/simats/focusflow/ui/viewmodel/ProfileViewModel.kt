@@ -136,11 +136,13 @@ class ProfileViewModel(
                 if (session.userId != null && session.userId > 0) {
                     currentUserId = session.userId
                 }
-                val av = session.userAvatarUri ?: session.userAvatar ?: ""
+                val av = ProfileImageManager.normalizeAvatarUrl(session.userAvatarUri ?: session.userAvatar ?: "")
+                val uid = session.userId ?: currentUserId
                 withContext(Dispatchers.Main) {
                     _uiState.update { current ->
                         current.copy(
                             profile = current.profile.copy(
+                                id = uid,
                                 name = session.userName?.takeIf { it.isNotBlank() } ?: current.profile.name,
                                 email = session.userEmail?.takeIf { it.isNotBlank() } ?: current.profile.email,
                                 bio = session.userBio ?: current.profile.bio,
@@ -189,7 +191,7 @@ class ProfileViewModel(
                     }
                     sName = session.userName
                     sEmail = session.userEmail
-                    sAvatar = session.userAvatarUri ?: session.userAvatar
+                    sAvatar = ProfileImageManager.normalizeAvatarUrl(session.userAvatarUri ?: session.userAvatar ?: "")
                     sBio = session.userBio
                     localGoalMinutes = sm.dailyFocusGoalMinutesFlow.first()
                     localIntervalMinutes = sm.preferredFocusDurationFlow.first()
@@ -217,12 +219,15 @@ class ProfileViewModel(
             withContext(Dispatchers.Main) {
                 result.fold(
                     onSuccess = { data ->
+                        val normalizedRemoteAvatar = ProfileImageManager.normalizeAvatarUrl(data.avatar)
                         appContext?.let { ctx ->
-                            if (!data.avatar.isNullOrBlank() && !data.avatar.startsWith("avatar:") && (data.avatar.startsWith("http") || data.avatar.startsWith("data:"))) {
-                                viewModelScope.launch(Dispatchers.IO) {
-                                    val cached = ProfileImageManager.cacheRemoteAvatarToInternalStorage(ctx, data.avatar, currentUserId)
-                                    if (cached != null) {
-                                        sessionManager?.saveAvatarPath(cached, currentUserId)
+                            if (normalizedRemoteAvatar.isNotBlank() && !normalizedRemoteAvatar.startsWith("avatar:") && (normalizedRemoteAvatar.startsWith("http") || normalizedRemoteAvatar.startsWith("data:"))) {
+                                if (!ProfileImageManager.isAvatarCachedForUrl(ctx, currentUserId, normalizedRemoteAvatar)) {
+                                    viewModelScope.launch(Dispatchers.IO) {
+                                        val cached = ProfileImageManager.cacheRemoteAvatarToInternalStorage(ctx, normalizedRemoteAvatar, currentUserId)
+                                        if (cached != null) {
+                                            sessionManager?.saveAvatarPath(cached, currentUserId)
+                                        }
                                     }
                                 }
                             }
@@ -231,9 +236,9 @@ class ProfileViewModel(
                         val localPath = appContext?.let { ProfileImageManager.getAvatarPathIfExists(it, currentUserId) }
                         val effectiveAvatar = when {
                             !sAvatar.isNullOrBlank() -> sAvatar ?: ""
-                            data.avatar.isNotBlank() -> {
-                                sessionManager?.saveAvatarPath(data.avatar, currentUserId)
-                                data.avatar
+                            normalizedRemoteAvatar.isNotBlank() -> {
+                                sessionManager?.saveAvatarPath(normalizedRemoteAvatar, currentUserId)
+                                normalizedRemoteAvatar
                             }
                             !localPath.isNullOrBlank() -> localPath ?: ""
                             else -> ""

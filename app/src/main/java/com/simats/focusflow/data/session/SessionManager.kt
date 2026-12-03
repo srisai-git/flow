@@ -155,8 +155,7 @@ class SessionManager private constructor(
                 preferences[keyAvatarForUser(userId)] = finalAvatar
                 if (finalAvatar.startsWith("avatar:")) {
                     com.simats.focusflow.data.repository.ProductivityRepository.appContext?.let { ctx ->
-                        val localFile = com.simats.focusflow.utils.ProfileImageManager.getAvatarFile(ctx, userId)
-                        if (localFile.exists()) localFile.delete()
+                        com.simats.focusflow.utils.ProfileImageManager.clearLocalAvatar(ctx, userId)
                     }
                 }
             }
@@ -184,8 +183,7 @@ class SessionManager private constructor(
                     preferences[keyAvatarForUser(effectiveUid)] = avatar
                     if (avatar.startsWith("avatar:")) {
                         com.simats.focusflow.data.repository.ProductivityRepository.appContext?.let { ctx ->
-                            val localFile = com.simats.focusflow.utils.ProfileImageManager.getAvatarFile(ctx, effectiveUid)
-                            if (localFile.exists()) localFile.delete()
+                            com.simats.focusflow.utils.ProfileImageManager.clearLocalAvatar(ctx, effectiveUid)
                         }
                     }
                 }
@@ -203,8 +201,7 @@ class SessionManager private constructor(
                 preferences[keyAvatarForUser(effectiveUid)] = path
                 if (path.startsWith("avatar:")) {
                     com.simats.focusflow.data.repository.ProductivityRepository.appContext?.let { ctx ->
-                        val localFile = com.simats.focusflow.utils.ProfileImageManager.getAvatarFile(ctx, effectiveUid)
-                        if (localFile.exists()) localFile.delete()
+                        com.simats.focusflow.utils.ProfileImageManager.clearLocalAvatar(ctx, effectiveUid)
                     }
                 }
             }

@@ -179,7 +179,7 @@ fun DashboardScreen(
                     val avatarStr = uiState.userAvatar
                     val isImage = ProfileImageManager.isImageAvatar(avatarStr)
                     if (isImage) {
-                        val imageModel = ProfileImageManager.resolveImageModel(context, avatarStr)
+                        val imageModel = ProfileImageManager.resolveImageModel(context, avatarStr, uiState.userId)
                         AsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(imageModel)

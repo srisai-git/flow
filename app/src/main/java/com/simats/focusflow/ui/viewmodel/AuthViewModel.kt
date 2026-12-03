@@ -14,7 +14,9 @@ import com.simats.focusflow.data.repository.AuthRepositoryImpl
 import com.simats.focusflow.data.session.SessionManager
 import com.simats.focusflow.data.TokenSyncHelper
 import com.simats.focusflow.utils.ProfileImageManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -148,7 +150,8 @@ class AuthViewModel(
                         email = trimmedEmail
                     )
 
-                    val effectiveAvatar = authenticatedUser.avatarUrl.ifBlank { authenticatedUser.avatar }
+                    val rawAvatar = authenticatedUser.avatarUrl.ifBlank { authenticatedUser.avatar }
+                    val effectiveAvatar = ProfileImageManager.normalizeAvatarUrl(rawAvatar)
                     sessionManager?.saveSession(
                         userId = authenticatedUser.id,
                         name = authenticatedUser.name,
@@ -162,7 +165,7 @@ class AuthViewModel(
                     }
 
                     response.preferences?.let { prefs ->
-                        viewModelScope.launch(Dispatchers.IO) {
+                        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                             sessionManager?.saveFocusGoalPreferences(
                                 prefs.dailyFocusGoalMinutes,
                                 prefs.preferredFocusDuration
@@ -181,14 +184,14 @@ class AuthViewModel(
 
                     appContext?.let { ctx ->
                         if (effectiveAvatar.isNotBlank() && !effectiveAvatar.startsWith("avatar:") && (effectiveAvatar.startsWith("http") || effectiveAvatar.startsWith("data:"))) {
-                            viewModelScope.launch(Dispatchers.IO) {
+                            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                                 val localPath = ProfileImageManager.cacheRemoteAvatarToInternalStorage(ctx, effectiveAvatar, authenticatedUser.id)
                                 if (localPath != null) {
                                     sessionManager?.saveAvatarPath(localPath, authenticatedUser.id)
                                 }
                             }
                         }
-                        viewModelScope.launch(Dispatchers.IO) {
+                        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                             TokenSyncHelper.syncForCurrentUser(ctx)
                         }
                     }

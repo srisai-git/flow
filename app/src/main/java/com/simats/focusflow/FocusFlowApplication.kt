@@ -2,13 +2,22 @@ package com.simats.focusflow
 
 import android.app.Application
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import com.google.firebase.FirebaseApp
+import com.simats.focusflow.data.api.RetrofitClient
 import com.simats.focusflow.data.repository.GrootChatRepository
 import com.simats.focusflow.data.repository.ProductivityRepository
 import com.simats.focusflow.data.sync.NetworkSyncManager
 import com.simats.focusflow.service.NotificationHelper
 
-class FocusFlowApplication : Application() {
+class FocusFlowApplication : Application(), ImageLoaderFactory {
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .okHttpClient(RetrofitClient.okHttpClient)
+            .respectCacheHeaders(false)
+            .build()
+    }
     override fun onCreate() {
         super.onCreate()
         try {

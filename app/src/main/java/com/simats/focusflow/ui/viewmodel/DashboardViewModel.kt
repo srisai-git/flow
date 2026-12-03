@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 @Immutable
 data class DashboardUiState(
     val isLoading: Boolean = false,
+    val userId: Int = 1,
     val data: DashboardData = DashboardData(),
     val userAvatar: String = "",
     val aiSnippet: String = "Compounding consistency leads to effortless daily flow.",
@@ -112,11 +113,13 @@ class DashboardViewModel(
                         TokenSyncHelper.syncForCurrentUser(ctx)
                     }
                 }
-                val av = session.userAvatarUri ?: session.userAvatar ?: ""
+                val av = ProfileImageManager.normalizeAvatarUrl(session.userAvatarUri ?: session.userAvatar ?: "")
                 val sName = session.userName
+                val uid = session.userId ?: currentUserId
                 withContext(Dispatchers.Main) {
                     _uiState.update { current ->
                         current.copy(
+                            userId = uid,
                             userAvatar = if (av.isNotBlank()) av else current.userAvatar,
                             data = if (!sName.isNullOrBlank()) current.data.copy(userName = sName) else current.data
                         )
@@ -132,6 +135,7 @@ class DashboardViewModel(
     }
 
     fun loadDashboard(showLoadingIndicator: Boolean = false) {
+        if (sessionManager == null) return
         viewModelScope.launch(Dispatchers.IO) {
             if (showLoadingIndicator) {
                 withContext(Dispatchers.Main) {
@@ -148,7 +152,7 @@ class DashboardViewModel(
                     if (session.userId != null && session.userId > 0) {
                         currentUserId = session.userId
                     }
-                    sessionAvatar = session.userAvatarUri ?: session.userAvatar ?: ""
+                    sessionAvatar = ProfileImageManager.normalizeAvatarUrl(session.userAvatarUri ?: session.userAvatar ?: "")
                     sessionName = session.userName ?: ""
                     localGoalMinutes = sm.dailyFocusGoalMinutesFlow.first()
                 }
@@ -171,7 +175,20 @@ class DashboardViewModel(
             withContext(Dispatchers.Main) {
                 result.fold(
                     onSuccess = { data ->
-                        val finalAvatar = if (sessionAvatar.isNotBlank()) sessionAvatar else data.userAvatar
+                        val remoteAvatar = ProfileImageManager.normalizeAvatarUrl(data.userAvatar)
+                        val finalAvatar = if (sessionAvatar.isNotBlank()) sessionAvatar else remoteAvatar
+                        if (remoteAvatar.isNotBlank() && !remoteAvatar.startsWith("avatar:") && (remoteAvatar.startsWith("http") || remoteAvatar.startsWith("data:"))) {
+                            appContext?.let { ctx ->
+                                if (!ProfileImageManager.isAvatarCachedForUrl(ctx, currentUserId, remoteAvatar)) {
+                                    viewModelScope.launch(Dispatchers.IO) {
+                                        val cached = ProfileImageManager.cacheRemoteAvatarToInternalStorage(ctx, remoteAvatar, currentUserId)
+                                        if (cached != null) {
+                                            sessionManager?.saveAvatarPath(cached, currentUserId)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         val resolvedGoal = if (localGoalMinutes > 0) localGoalMinutes else data.focusGoalMinutes
                         val filteredPriority = (data.priorityTasks.filter { !it.isCompleted && !localCompletedIds.contains(it.id) } + pendingLocalPriority)
                             .distinctBy { it.id }
@@ -189,6 +206,7 @@ class DashboardViewModel(
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
+                                userId = currentUserId,
                                 data = finalData,
                                 userAvatar = finalAvatar
                             )
