@@ -54,12 +54,16 @@ interface FlowApiService {
     suspend fun deleteHabit(@Body request: DeleteHabitRequest): Response<HabitActionResponse>
 
     @GET("streaks.php")
-    suspend fun getStreaks(@Query("user_id") userId: Int): Response<StreakResponse>
+    suspend fun getStreaks(
+        @Query("user_id") userId: Int,
+        @Query("client_date") clientDate: String? = null
+    ): Response<StreakResponse>
 
     @POST("streaks.php")
     suspend fun updateStreak(
         @Query("user_id") userId: Int,
-        @Query("streak_count") streakCount: Int
+        @Query("streak_count") streakCount: Int,
+        @Query("client_date") clientDate: String? = null
     ): Response<StreakResponse>
 
     @GET("get_profile.php")

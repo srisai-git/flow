@@ -122,6 +122,11 @@ fun ProfileScreen(
     var showStreakDetailSheet by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val focusStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
+
+    LaunchedEffect(Unit) {
+        com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(context)
+    }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -323,9 +328,9 @@ fun ProfileScreen(
 
                 StatSummaryCard(
                     icon = Icons.Default.Star,
-                    value = "${profile.currentStreak}d",
-                    label = "Streak",
-                    iconTint = Color(0xFFF59E0B),
+                    value = "${focusStats.consistencyScore}%",
+                    label = "Consistency",
+                    iconTint = Color(0xFF10B981),
                     onClick = { showStreakDetailSheet = true },
                     modifier = Modifier.weight(1f)
                 )
@@ -676,7 +681,7 @@ fun ProfileScreen(
         if (showStreakDetailSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showStreakDetailSheet = false },
-                containerColor = colors.surface,
+                containerColor = Color(0xFF070510),
                 scrimColor = Color.Black.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 dragHandle = {
@@ -690,18 +695,20 @@ fun ProfileScreen(
                     )
                 }
             ) {
-                StreakDetailSheetContent(
-                    currentStreak = profile.currentStreak,
-                    longestStreak = maxOf(profile.currentStreak, 0),
-                    onShareStreak = {
+                StreakModalSheetContent(
+                    currentStreak = focusStats.currentStreak,
+                    longestStreak = focusStats.longestStreak,
+                    consistencyScore = focusStats.consistencyScore,
+                    totalSessionsCompleted = focusStats.totalSessions,
+                    onDismiss = { showStreakDetailSheet = false },
+                    onShare = {
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "FocusFlow Streak")
-                            putExtra(Intent.EXTRA_TEXT, "I am on a ${profile.currentStreak}-day focus streak on FocusFlow! Compounding discipline every single day.")
+                            putExtra(Intent.EXTRA_SUBJECT, "FocusFlow Consistency")
+                            putExtra(Intent.EXTRA_TEXT, "I have a ${focusStats.consistencyScore}% consistency score and ${focusStats.currentStreak}-day focus streak on FocusFlow!")
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "Share Streak"))
-                    },
-                    onDismiss = { showStreakDetailSheet = false }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Consistency"))
+                    }
                 )
             }
         }

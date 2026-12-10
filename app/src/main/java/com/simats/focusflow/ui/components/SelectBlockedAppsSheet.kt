@@ -44,6 +44,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +66,8 @@ import kotlinx.coroutines.withContext
 
 data class InstalledAppDisplayItem(
     val packageName: String,
-    val appLabel: String
+    val appLabel: String,
+    val iconBitmap: ImageBitmap? = null
 )
 
 private fun drawableToBitmap(drawable: Drawable): Bitmap {
@@ -116,7 +119,12 @@ fun SelectBlockedAppsSheet(
                 } catch (_: Exception) {
                     pkg
                 }
-                InstalledAppDisplayItem(packageName = pkg, appLabel = label)
+                val icon = try {
+                    drawableToBitmap(pm.getApplicationIcon(pkg)).asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
+                InstalledAppDisplayItem(packageName = pkg, appLabel = label, iconBitmap = icon)
             }.distinctBy { it.packageName }.sortedBy { it.appLabel.lowercase() }
 
             installedApps = list
@@ -158,10 +166,14 @@ fun SelectBlockedAppsSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    val blockedCount = if (installedApps.isNotEmpty()) {
-                        installedApps.count { blockedPackages.contains(it.packageName) }
-                    } else {
-                        blockedPackages.size
+                    val blockedCount by remember(installedApps, blockedPackages) {
+                        derivedStateOf {
+                            if (installedApps.isNotEmpty()) {
+                                installedApps.count { blockedPackages.contains(it.packageName) }
+                            } else {
+                                blockedPackages.size
+                            }
+                        }
                     }
                     Text(
                         text = "$blockedCount ${if (blockedCount == 1) "app" else "apps"} will be locked in Strict Mode",
@@ -215,9 +227,14 @@ fun SelectBlockedAppsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val filteredApps = installedApps.filter {
-                if (searchQuery.isBlank()) true
-                else it.appLabel.contains(searchQuery, ignoreCase = true) || it.packageName.contains(searchQuery, ignoreCase = true)
+            val filteredApps by remember(installedApps, searchQuery) {
+                derivedStateOf {
+                    if (searchQuery.isBlank()) installedApps
+                    else installedApps.filter {
+                        it.appLabel.contains(searchQuery, ignoreCase = true) ||
+                            it.packageName.contains(searchQuery, ignoreCase = true)
+                    }
+                }
             }
 
             LazyColumn(
@@ -227,12 +244,16 @@ fun SelectBlockedAppsSheet(
                     .heightIn(max = 440.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filteredApps, key = { it.packageName }) { app ->
+                items(
+                    items = filteredApps,
+                    key = { it.packageName },
+                    contentType = { "app_item" }
+                ) { app ->
                     val isBlocked = blockedPackages.contains(app.packageName)
                     AppItemRow(
                         app = app,
                         isBlocked = isBlocked,
-                        pm = pm,
+                        iconBitmap = app.iconBitmap,
                         onCheckedChange = { checked ->
                             blockedAppsManager.setAppBlocked(app.packageName, checked)
                         }
@@ -249,17 +270,9 @@ fun SelectBlockedAppsSheet(
 private fun AppItemRow(
     app: InstalledAppDisplayItem,
     isBlocked: Boolean,
-    pm: PackageManager,
+    iconBitmap: androidx.compose.ui.graphics.ImageBitmap?,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val iconBitmap = remember(app.packageName) {
-        try {
-            val drawable = pm.getApplicationIcon(app.packageName)
-            drawableToBitmap(drawable).asImageBitmap()
-        } catch (_: Exception) {
-            null
-        }
-    }
 
     Row(
         modifier = Modifier

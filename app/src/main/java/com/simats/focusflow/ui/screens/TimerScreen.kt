@@ -137,6 +137,16 @@ fun TimerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshPermissions()
+                scope.launch {
+                    delay(300L)
+                    refreshPermissions()
+                }
+            }
+            if (state.isRunning && state.remainingSeconds > 0 && event == Lifecycle.Event.ON_STOP) {
+                val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+                if (pm?.isInteractive != false) {
+                    viewModel.markStrictViolation()
+                }
             }
             if (isStrictFocus && state.isRunning) {
                 if (event == Lifecycle.Event.ON_STOP) {
@@ -587,9 +597,6 @@ fun TimerScreen(
                                     isStrictFocus = true
                                     com.simats.focusflow.service.FocusTimerService.setStrictFocus(context, true)
                                     refreshPermissions()
-                                    if (!com.simats.focusflow.service.FocusBlockerAccessibilityService.isAccessibilityServiceEnabled(context)) {
-                                        com.simats.focusflow.service.FocusBlockerAccessibilityService.openAccessibilitySettings(context)
-                                    }
                                 } else {
                                     isStrictFocus = false
                                     com.simats.focusflow.service.FocusTimerService.setStrictFocus(context, false)
@@ -705,7 +712,7 @@ fun TimerScreen(
                             }
                             Button(
                                 onClick = {
-                                    com.simats.focusflow.service.FocusBlockerAccessibilityService.openAccessibilitySettings(context)
+                                    com.simats.focusflow.service.FocusBlockerAccessibilityService.openAccessibilitySettings(context, force = true)
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp),
@@ -1166,8 +1173,8 @@ private fun CustomizeDurationsSheet(
         Slider(
             value = focusVal,
             onValueChange = { focusVal = it },
-            valueRange = 5f..90f,
-            steps = 16,
+            valueRange = 1f..90f,
+            steps = 88,
             colors = SliderDefaults.colors(
                 thumbColor = colors.primary,
                 activeTrackColor = colors.primary,

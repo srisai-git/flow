@@ -756,6 +756,11 @@ data class StreakData(
     @SerializedName("user_id") val userId: Int = 1,
     @SerializedName("current_streak") val currentStreak: Int = 0,
     @SerializedName("longest_streak") val longestStreak: Int = 0,
+    @SerializedName("focus_score") val focusScore: Int = 0,
+    @SerializedName("consistency_score") val consistencyScore: Int = 0,
+    @SerializedName("total_sessions_completed") val totalSessionsCompleted: Int = 0,
+    @SerializedName("active_focus_days") val activeFocusDays: Int = 0,
+    @SerializedName("first_focus_date") val firstFocusDate: String? = null,
     @SerializedName("total_active_days") val totalActiveDays: Int = 0,
     @SerializedName("last_active_date") val lastActiveDate: String? = null
 )

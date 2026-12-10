@@ -303,7 +303,26 @@ class TimerViewModel(
         }
     }
 
+    companion object {
+        @Volatile
+        var hasSessionViolation: Boolean = false
+
+        @Volatile
+        var hasPromptedAccessibilityThisSession: Boolean = false
+    }
+
+    @Volatile
+    var isStrictClean: Boolean = true
+        private set
+
+    fun markStrictViolation() {
+        isStrictClean = false
+        hasSessionViolation = true
+    }
+
     fun startTimer() {
+        isStrictClean = true
+        hasSessionViolation = false
         activeSessionId = java.util.UUID.randomUUID().toString()
         isSessionPersisted.set(false)
         appContext?.let { ctx ->

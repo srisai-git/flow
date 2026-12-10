@@ -65,9 +65,6 @@ class GrootActionExecutor(
                 "ENABLE_STRICT_MODE" -> {
                     withContext(Dispatchers.Main) {
                         FocusTimerService.setStrictFocus(context, true)
-                        if (!FocusBlockerAccessibilityService.isAccessibilityServiceEnabled(context)) {
-                            FocusBlockerAccessibilityService.openAccessibilitySettings(context)
-                        }
                     }
                     true
                 }

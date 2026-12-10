@@ -559,22 +559,22 @@ private fun TaskItemCard(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF38BDF8).copy(alpha = 0.14f))
-                                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                                    .background(colors.primary.copy(alpha = 0.14f))
+                                    .border(1.dp, colors.primary.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Default.Schedule,
                                         contentDescription = null,
-                                        tint = Color(0xFF38BDF8),
+                                        tint = colors.primaryLight,
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = deadlineText,
                                         fontSize = 10.5.sp,
-                                        color = Color(0xFF38BDF8),
+                                        color = colors.primaryLight,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -611,22 +611,22 @@ private fun TaskItemCard(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF38BDF8).copy(alpha = 0.12f))
-                                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                    .background(colors.primary.copy(alpha = 0.12f))
+                                    .border(1.dp, colors.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Default.Schedule,
                                         contentDescription = null,
-                                        tint = Color(0xFF38BDF8),
+                                        tint = colors.primaryLight,
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = task.scheduledTime,
                                         fontSize = 10.5.sp,
-                                        color = Color(0xFF38BDF8),
+                                        color = colors.primaryLight,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -955,56 +955,6 @@ private fun AddTaskBottomSheetContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("DUE DATE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.primaryLight, letterSpacing = 1.sp)
-            TextButton(
-                onClick = { showDatePicker = true },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.CalendarMonth,
-                    contentDescription = "Pick Date",
-                    tint = colors.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (selectedDueDate !in dueDates) selectedDueDate else "Select Date",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.primary
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            dueDates.forEach { d ->
-                val isSelected = selectedDueDate == d
-                Surface(
-                    onClick = { selectedDueDate = d },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) colors.primary else colors.surfaceVariant,
-                    border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.border),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = d,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else colors.textMuted
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
         Text("CATEGORY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.primaryLight, letterSpacing = 1.sp)
         Spacer(modifier = Modifier.height(8.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1117,62 +1067,12 @@ private fun AddTaskBottomSheetContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                onClick = { setOffsetHours(1) },
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surfaceVariant,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text("+1 Hour", fontSize = 11.sp, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-            Surface(
-                onClick = { setOffsetHours(3) },
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surfaceVariant,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text("+3 Hours", fontSize = 11.sp, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-            Surface(
-                onClick = setTonight,
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surfaceVariant,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text("Tonight 9 PM", fontSize = 11.sp, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-            Surface(
-                onClick = setTomorrowMorning,
-                shape = RoundedCornerShape(8.dp),
-                color = colors.surfaceVariant,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
-                Text("Tomorrow 9 AM", fontSize = 11.sp, color = colors.textPrimary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-            if (selectedDeadlineTimestamp != null || selectedScheduledTime != null) {
-                Surface(
-                    onClick = clearDeadline,
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFFFF5A5F).copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, Color(0xFFFF5A5F).copy(alpha = 0.35f))
-                ) {
-                    Text("Clear", fontSize = 11.sp, color = Color(0xFFFF5A5F), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
-            }
-        }
-
         if (selectedDeadlineTimestamp != null) {
             Spacer(modifier = Modifier.height(10.dp))
             val now = System.currentTimeMillis()
             val diff = selectedDeadlineTimestamp!! - now
             val remainingText = if (diff > 0) formatDeadlineTime(selectedDeadlineTimestamp!!) else "Overdue target"
-            val badgeColor = if (diff > 0) Color(0xFF38BDF8) else Color(0xFFFF5A5F)
+            val badgeColor = if (diff > 0) colors.primary else Color(0xFFFF5A5F)
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = badgeColor.copy(alpha = 0.12f),

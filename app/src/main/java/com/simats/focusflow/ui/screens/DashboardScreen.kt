@@ -110,6 +110,7 @@ fun DashboardScreen(
     }
 
     LaunchedEffect(Unit) {
+        com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(context)
         val sessionMgr = SessionManager.getInstance(context)
         sessionMgr.setFirstLoginFlow(false)
         viewModel.initSessionManager(context, sessionMgr)
@@ -117,6 +118,7 @@ fun DashboardScreen(
 
     val colors = FocusFlowTheme.colors
     val uiState by viewModel.uiState.collectAsState()
+    val focusStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
     val data = uiState.data
     val scope = rememberCoroutineScope()
 
@@ -241,8 +243,8 @@ fun DashboardScreen(
                 Surface(
                     onClick = { viewModel.setStreakModalOpen(true) },
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFFF59E0B).copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f)),
+                    color = Color(0xFF10B981).copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
                     modifier = Modifier.bounceClick()
                 ) {
                     Row(
@@ -251,16 +253,16 @@ fun DashboardScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = "Streak",
-                            tint = Color(0xFFF59E0B),
+                            contentDescription = "Consistency Score",
+                            tint = Color(0xFF10B981),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "${data.streakDays}d",
+                            text = "${focusStats.consistencyScore}%",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF59E0B)
+                            color = Color(0xFF10B981)
                         )
                     }
                 }
@@ -625,15 +627,17 @@ fun DashboardScreen(
             }
         ) {
             StreakModalSheetContent(
-                currentStreak = data.streakDays,
-                longestStreak = data.longestStreak,
+                currentStreak = focusStats.currentStreak,
+                longestStreak = focusStats.longestStreak,
                 habitsCompleted = data.totalHabitsCompleted,
                 totalFocusMinutes = data.totalFocusMinutes,
+                consistencyScore = focusStats.consistencyScore,
+                totalSessionsCompleted = focusStats.totalSessions,
                 onDismiss = { viewModel.setStreakModalOpen(false) },
                 onShare = {
                     val shareHours = data.totalFocusMinutes / 60
                     val shareMins = data.totalFocusMinutes % 60
-                    val shareText = "I'm on a ${data.streakDays}-day deep focus streak with FocusFlow! Logged ${shareHours}h ${shareMins}m of productive flow."
+                    val shareText = "I have a ${focusStats.consistencyScore}% consistency score and ${focusStats.currentStreak}-day focus streak on FocusFlow! Logged ${shareHours}h ${shareMins}m of productive flow."
                     val sendIntent = Intent().apply {
                         action = Intent.ACTION_SEND
                         putExtra(Intent.EXTRA_TEXT, shareText)
@@ -773,21 +777,23 @@ private fun AbstractGeometricClock(
 
 
 @Composable
-private fun StreakModalSheetContent(
+fun StreakModalSheetContent(
     currentStreak: Int,
     longestStreak: Int,
-    habitsCompleted: Int,
-    totalFocusMinutes: Int,
+    habitsCompleted: Int = 0,
+    totalFocusMinutes: Int = 0,
+    consistencyScore: Int = if (currentStreak > 0) 100 else 0,
+    totalSessionsCompleted: Int = 0,
     onDismiss: () -> Unit,
     onShare: () -> Unit
 ) {
     val colors = FocusFlowTheme.colors
-    val totalHours = totalFocusMinutes / 60
-    val totalMins = totalFocusMinutes % 60
+    var showConsistencyInfo by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(Color(0xFF070510))
             .padding(horizontal = 24.dp)
             .padding(bottom = 36.dp)
     ) {
@@ -795,51 +801,182 @@ private fun StreakModalSheetContent(
             text = "STREAK & DISCIPLINE",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            color = colors.primaryLight,
+            color = Color(0xFF10B981),
             letterSpacing = 1.2.sp
         )
         Text(
             text = "Focus Consistency",
             fontSize = 22.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = colors.textPrimary
+            color = Color.White
         )
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        StreakMetricRow(
-            icon = Icons.Rounded.LocalFireDepartment,
-            iconTint = Color(0xFFF59E0B),
-            title = "$currentStreak days",
-            subtitle = "Current streak"
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF12101E),
+            border = BorderStroke(1.dp, Color(0xFF262338))
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Row 1: Consistency Score + (i) inside top-right corner
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color(0xFF10B981),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "$consistencyScore%",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Consistency Score",
+                                fontSize = 12.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { showConsistencyInfo = !showConsistencyInfo },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .border(1.2.dp, Color(0xFF10B981), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "i",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF10B981)
+                            )
+                        }
+                    }
+                }
 
-        Spacer(modifier = Modifier.height(14.dp))
+                if (showConsistencyInfo) {
+                    Text(
+                        text = "Percentage of days with at least one completed strict focus session since you started.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 12.dp)
+                    )
+                }
 
-        StreakMetricRow(
-            icon = Icons.Default.CalendarMonth,
-            iconTint = DarkPrimaryLight,
-            title = "$longestStreak days",
-            subtitle = "Longest streak"
-        )
+                HorizontalDivider(thickness = 1.dp, color = Color(0xFF262338))
 
-        Spacer(modifier = Modifier.height(14.dp))
+                // Row 2: Current Streak
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            text = if (currentStreak == 1) "1 day" else "$currentStreak days",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Current Streak",
+                            fontSize = 12.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
 
-        StreakMetricRow(
-            icon = Icons.Default.Check,
-            iconTint = Color(0xFF10B981),
-            title = "$habitsCompleted",
-            subtitle = "Habits completed"
-        )
+                HorizontalDivider(thickness = 1.dp, color = Color(0xFF262338))
 
-        Spacer(modifier = Modifier.height(14.dp))
+                // Row 3: Longest Streak
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            text = if (longestStreak == 1) "1 day" else "$longestStreak days",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Longest Streak",
+                            fontSize = 12.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
 
-        StreakMetricRow(
-            icon = Icons.Default.HourglassBottom,
-            iconTint = DarkPrimary,
-            title = "${totalHours} hrs ${totalMins} min",
-            subtitle = "Total focus time"
-        )
+                HorizontalDivider(thickness = 1.dp, color = Color(0xFF262338))
+
+                // Row 4: Total Sessions Completed
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.HourglassBottom,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            text = "$totalSessionsCompleted",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Total Sessions Completed",
+                            fontSize = 12.sp,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(26.dp))
 

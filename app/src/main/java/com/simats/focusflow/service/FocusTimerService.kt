@@ -350,6 +350,14 @@ class FocusTimerService : Service() {
             val startTime = sdf.format(cal.time)
             val sessionUuid = java.util.UUID.randomUUID().toString()
 
+            val isDisqualified = com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation
+            val sessionStatus = if (isDisqualified) "incomplete" else "completed"
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+
+            if (!isDisqualified) {
+                com.simats.focusflow.data.session.FocusStatsStore.recordCleanFocusSession(applicationContext)
+            }
+
             serviceScope.launch {
                 repository.logSession(
                     userId = current.activeUserId,
@@ -359,9 +367,14 @@ class FocusTimerService : Service() {
                     startTime = startTime,
                     endTime = endTime,
                     tag = "Focus Sprint",
-                    status = "completed",
+                    status = sessionStatus,
                     sessionUuid = sessionUuid
                 )
+                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
+                val serverRes = com.simats.focusflow.data.repository.StreakRepository.getInstance().getStreaks(current.activeUserId)
+                serverRes.getOrNull()?.let { serverData ->
+                    com.simats.focusflow.data.session.FocusStatsStore.reconcileFromServer(applicationContext, serverData)
+                }
             }
         }
 

@@ -26,8 +26,17 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastLogTimestamp = 0L
 
+    override fun onServiceConnected() {
+        try {
+            super.onServiceConnected()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
+        try {
+            if (event == null) return
         val eventType = event.eventType
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -42,6 +51,14 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
 
         val blockedAppsManager = BlockedAppsManager.getInstance(applicationContext)
         val eventPkg = event.packageName?.toString()
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            !eventPkg.isNullOrBlank() &&
+            eventPkg != applicationContext.packageName &&
+            eventPkg != "com.android.systemui" &&
+            !eventPkg.contains("inputmethod", ignoreCase = true)
+        ) {
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
+        }
         val rootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
 
         val targetPkg = when {
@@ -83,6 +100,36 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
                 }
             }
         }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun isBrowserPackage(pkg: String): Boolean {
+        return pkg == "com.android.chrome" ||
+            pkg == "org.mozilla.firefox" ||
+            pkg == "com.microsoft.emmx" ||
+            pkg == "com.brave.browser" ||
+            pkg == "com.sec.android.app.sbrowser" ||
+            pkg == "com.heytap.browser"
+    }
+
+    private fun extractBrowserUrl(browserPkg: String): String? {
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return null
+        val viewIds = listOf(
+            "$browserPkg:id/url_bar",
+            "com.android.chrome:id/url_bar",
+            "com.microsoft.emmx:id/url_bar",
+            "com.brave.browser:id/url_bar",
+            "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+            "org.mozilla.firefox:id/mozac_browser_toolbar_url_view"
+        )
+        for (id in viewIds) {
+            val nodes = try { root.findAccessibilityNodeInfosByViewId(id) } catch (_: Exception) { null }
+            val text = nodes?.firstOrNull()?.text?.toString()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
     }
 
     private fun isAllowedPackage(pkg: String): Boolean {
@@ -100,8 +147,23 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
         serviceJob.cancel()
     }
 
+    object PermissionGuard {
+        @Volatile
+        var accessibilityPromptShown: Boolean = false
+    }
+
     companion object {
         fun isAccessibilityServiceEnabled(context: Context): Boolean {
+            try {
+                val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+                val enabledList = am?.getEnabledAccessibilityServiceList(
+                    android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+                )
+                if (enabledList?.any { it.resolveInfo?.serviceInfo?.packageName == context.packageName } == true) {
+                    return true
+                }
+            } catch (_: Exception) {}
+
             val expectedComponentName = ComponentName(context, FocusBlockerAccessibilityService::class.java)
             val enabledServices = Settings.Secure.getString(
                 context.contentResolver,
@@ -109,17 +171,24 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
             ) ?: return false
             val colonSplitter = TextUtils.SimpleStringSplitter(':')
             colonSplitter.setString(enabledServices)
+            val expectedFlat = expectedComponentName.flattenToString()
             while (colonSplitter.hasNext()) {
                 val componentNameString = colonSplitter.next()
                 val enabledComponent = ComponentName.unflattenFromString(componentNameString)
-                if (enabledComponent != null && enabledComponent == expectedComponentName) {
+                if ((enabledComponent != null && enabledComponent == expectedComponentName) ||
+                    componentNameString.equals(expectedFlat, ignoreCase = true)
+                ) {
                     return true
                 }
             }
             return false
         }
 
-        fun openAccessibilitySettings(context: Context) {
+        fun openAccessibilitySettings(context: Context, force: Boolean = false) {
+            if (!force && (PermissionGuard.accessibilityPromptShown || isAccessibilityServiceEnabled(context))) {
+                return
+            }
+            PermissionGuard.accessibilityPromptShown = true
             try {
                 val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK

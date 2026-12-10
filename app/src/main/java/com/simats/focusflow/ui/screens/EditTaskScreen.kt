@@ -179,24 +179,6 @@ fun EditTaskScreen(onBack: () -> Unit = {}) {
                     singleLine = true
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Due date", fontSize = 14.sp, color = Color(0xFF6B7280), fontWeight = FontWeight.Medium)
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = dueDate,
-                    onValueChange = { dueDate = it },
-                    readOnly = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showDatePicker = true },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = Color(0xFFE5E7EB),
-                        focusedBorderColor = Color(0xFF7158E2)
-                    ),
-                    singleLine = true
-                )
-            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))

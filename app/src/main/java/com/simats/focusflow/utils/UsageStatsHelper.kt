@@ -231,8 +231,9 @@ object UsageStatsHelper {
         val liveNow = minOf(endTime, System.currentTimeMillis())
         if (liveNow <= startTime) return emptyMap()
 
+        val lookbackStart = (startTime - 12L * 3600L * 1000L).coerceAtLeast(0L)
         val rawEvents = try {
-            usageStatsManager.queryEvents(startTime, liveNow)
+            usageStatsManager.queryEvents(lookbackStart, liveNow)
         } catch (_: Exception) {
             null
         } ?: return emptyMap()
@@ -249,24 +250,42 @@ object UsageStatsHelper {
         var currentPackage: String? = null
         var sessionStartMillis = 0L
         val usageMap = mutableMapOf<String, Long>()
+        var screenInteractiveMs = 0L
+        var screenNonInteractiveMs = 0L
+        var lastScreenStateTime = startTime
+        var isScreenCurrentlyInteractive = true
 
         for (event in eventList) {
             val pkg = event.packageName
             val eventType = event.eventType
             val time = event.timestamp
 
+            if (time >= startTime) {
+                if (eventType == 15 /* SCREEN_INTERACTIVE */ && !isScreenCurrentlyInteractive) {
+                    screenNonInteractiveMs += (time - lastScreenStateTime).coerceAtLeast(0L)
+                    lastScreenStateTime = time
+                    isScreenCurrentlyInteractive = true
+                } else if (eventType == EVENT_SCREEN_NON_INTERACTIVE && isScreenCurrentlyInteractive) {
+                    screenInteractiveMs += (time - lastScreenStateTime).coerceAtLeast(0L)
+                    lastScreenStateTime = time
+                    isScreenCurrentlyInteractive = false
+                }
+            }
+
             val isForeground = eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED ||
                     eventType == EVENT_MOVE_TO_FOREGROUND
-            val isBackground = eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
-                    eventType == EVENT_ACTIVITY_STOPPED
+            // Do NOT end a session prematurely on ACTIVITY_PAUSED (e.g. dialogs/popups);
+            // only close on ACTIVITY_STOPPED, another package's ACTIVITY_RESUMED, or screen-off/keyguard.
+            val isStopped = eventType == EVENT_ACTIVITY_STOPPED
             val isScreenOff = eventType == EVENT_SCREEN_NON_INTERACTIVE ||
                     eventType == EVENT_KEYGUARD_SHOWN
 
             if (isForeground && pkg.isNotBlank()) {
                 if (currentPackage != null && currentPackage != pkg) {
-                    if (sessionStartMillis >= startTime && sessionStartMillis > 0L) {
+                    if (time > startTime && sessionStartMillis > 0L) {
+                        val boundedStart = maxOf(sessionStartMillis, startTime)
                         val boundedEnd = minOf(time, liveNow)
-                        val delta = (boundedEnd - sessionStartMillis).coerceAtLeast(0L)
+                        val delta = (boundedEnd - boundedStart).coerceAtLeast(0L)
                         if (delta > 0L) {
                             usageMap[currentPackage!!] = (usageMap[currentPackage!!] ?: 0L) + delta
                         }
@@ -277,11 +296,12 @@ object UsageStatsHelper {
                     currentPackage = pkg
                     sessionStartMillis = maxOf(time, startTime)
                 }
-            } else if (isBackground && pkg.isNotBlank()) {
+            } else if (isStopped && pkg.isNotBlank()) {
                 if (currentPackage == pkg) {
-                    if (sessionStartMillis >= startTime && sessionStartMillis > 0L) {
+                    if (time > startTime && sessionStartMillis > 0L) {
+                        val boundedStart = maxOf(sessionStartMillis, startTime)
                         val boundedEnd = minOf(time, liveNow)
-                        val delta = (boundedEnd - sessionStartMillis).coerceAtLeast(0L)
+                        val delta = (boundedEnd - boundedStart).coerceAtLeast(0L)
                         if (delta > 0L) {
                             usageMap[pkg] = (usageMap[pkg] ?: 0L) + delta
                         }
@@ -291,9 +311,10 @@ object UsageStatsHelper {
                 }
             } else if (isScreenOff) {
                 if (currentPackage != null) {
-                    if (sessionStartMillis >= startTime && sessionStartMillis > 0L) {
+                    if (time > startTime && sessionStartMillis > 0L) {
+                        val boundedStart = maxOf(sessionStartMillis, startTime)
                         val boundedEnd = minOf(time, liveNow)
-                        val delta = (boundedEnd - sessionStartMillis).coerceAtLeast(0L)
+                        val delta = (boundedEnd - boundedStart).coerceAtLeast(0L)
                         if (delta > 0L) {
                             usageMap[currentPackage!!] = (usageMap[currentPackage!!] ?: 0L) + delta
                         }
@@ -304,12 +325,31 @@ object UsageStatsHelper {
             }
         }
 
-        if (currentPackage != null && sessionStartMillis >= startTime && sessionStartMillis > 0L) {
-            val delta = (liveNow - sessionStartMillis).coerceAtLeast(0L)
+        if (currentPackage != null && sessionStartMillis > 0L) {
+            val boundedStart = maxOf(sessionStartMillis, startTime)
+            val delta = (liveNow - boundedStart).coerceAtLeast(0L)
             if (delta > 0L) {
                 usageMap[currentPackage!!] = (usageMap[currentPackage!!] ?: 0L) + delta
             }
         }
+
+        if (isScreenCurrentlyInteractive) {
+            screenInteractiveMs += (liveNow - lastScreenStateTime).coerceAtLeast(0L)
+        } else {
+            screenNonInteractiveMs += (liveNow - lastScreenStateTime).coerceAtLeast(0L)
+        }
+
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault())
+        val top5 = usageMap.entries.sortedByDescending { it.value }.take(5)
+            .joinToString(", ") { "${it.key}=${it.value / 60000}m (${it.value}ms)" }
+        android.util.Log.d(
+            "UsageDebug",
+            "Window: start=${sdf.format(java.util.Date(startTime))}, now=${sdf.format(java.util.Date(liveNow))} | rawEvents=${eventList.size}"
+        )
+        android.util.Log.d(
+            "UsageDebug",
+            "Top5: [$top5] | SCREEN_INTERACTIVE=${screenInteractiveMs / 60000}m, SCREEN_NON_INTERACTIVE=${screenNonInteractiveMs / 60000}m"
+        )
 
         return usageMap
     }

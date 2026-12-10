@@ -50,8 +50,9 @@ class StreakRepository(
             return@withContext Result.success(cachedStreakData!!)
         }
         try {
-            Log.d(TAG, "Fetching streaks over network for userId: $userId")
-            val response = apiService.getStreaks(userId)
+            val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            Log.d(TAG, "Fetching streaks over network for userId: $userId, clientDate: $clientDate")
+            val response = apiService.getStreaks(userId, clientDate)
             if (response.isSuccessful && response.body()?.status == "success") {
                 val data = response.body()?.data ?: StreakData(userId = userId)
                 cachedStreakData = data
@@ -75,8 +76,9 @@ class StreakRepository(
 
     suspend fun updateStreak(userId: Int, streakCount: Int): Result<StreakData> = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Updating streak on backend for userId: $userId, count: $streakCount")
-            val response = apiService.updateStreak(userId, streakCount)
+            val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            Log.d(TAG, "Updating streak on backend for userId: $userId, count: $streakCount, clientDate: $clientDate")
+            val response = apiService.updateStreak(userId, streakCount, clientDate)
             if (response.isSuccessful && response.body()?.status == "success") {
                 val data = response.body()?.data ?: StreakData(userId = userId, currentStreak = streakCount)
                 cachedStreakData = data
@@ -100,25 +102,12 @@ class StreakRepository(
             val sessions = db.getRecentSessions(userId, 500).filter {
                 it.status.equals("completed", ignoreCase = true) && !it.sessionType.contains("break", ignoreCase = true)
             }
-            val tasks = db.getLocalTasks(userId).filter { it.isCompleted }
             val activeDates = mutableSetOf<String>()
             for (s in sessions) {
                 val d = if (s.completedAt.length >= 10) s.completedAt.take(10) else s.startedAt.take(10)
                 if (d.length == 10 && d.contains("-")) activeDates.add(d)
             }
-            for (t in tasks) {
-                val d = t.createdAt?.take(10) ?: t.dueDate.take(10)
-                if (d.length == 10 && d.contains("-")) activeDates.add(d)
-            }
-            val habits = try {
-                ProductivityRepository().getHabits(userId).getOrNull()?.habits ?: emptyList()
-            } catch (_: Exception) {
-                emptyList()
-            }
             val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            if (habits.any { it.isCompletedToday }) {
-                activeDates.add(todayStr)
-            }
 
             val sortedDates = activeDates.sortedDescending()
             if (sortedDates.isEmpty()) {
@@ -187,11 +176,27 @@ class StreakRepository(
                 longestStreak = currentStreak
             }
 
+            val firstFocusDate = sortedDates.lastOrNull()
+            val activeFocusDays = sortedDates.size
+            val totalSessionsCompleted = sessions.size
+            val consistencyScore = if (firstFocusDate != null && activeFocusDays > 0) {
+                val firstDt = try { sdf.parse(firstFocusDate) } catch (_: Exception) { null }
+                val totalDays = if (firstDt != null) {
+                    maxOf(1, ((todayDate.time - firstDt.time) / (1000L * 60 * 60 * 24)).toInt() + 1)
+                } else 1
+                minOf(100, kotlin.math.round((activeFocusDays.toFloat() / totalDays) * 100f).toInt())
+            } else 0
+
             StreakData(
                 userId = userId,
                 currentStreak = currentStreak,
                 longestStreak = longestStreak,
-                totalActiveDays = sortedDates.size,
+                focusScore = totalSessionsCompleted * 10,
+                consistencyScore = consistencyScore,
+                totalSessionsCompleted = totalSessionsCompleted,
+                activeFocusDays = activeFocusDays,
+                firstFocusDate = firstFocusDate,
+                totalActiveDays = activeFocusDays,
                 lastActiveDate = sortedDates.firstOrNull()
             )
         } catch (e: Exception) {
