@@ -124,10 +124,13 @@ class FocusTimerService : Service() {
         private val _timerStateFlow = MutableStateFlow(TimerServiceState())
         val timerStateFlow: StateFlow<TimerServiceState> = _timerStateFlow.asStateFlow()
 
-        fun startTimer(context: Context, userId: Int) {
+        fun startTimer(context: Context, userId: Int, activityType: String? = null) {
             val intent = Intent(context, FocusTimerService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_USER_ID, userId)
+                if (!activityType.isNullOrBlank()) {
+                    putExtra(EXTRA_ACTIVITY, activityType.trim())
+                }
             }
             startServiceCompat(context, intent)
         }
@@ -319,6 +322,11 @@ class FocusTimerService : Service() {
             _timerStateFlow.update { it.copy(activeUserId = userId) }
         }
 
+        val extraActivity = intent.getStringExtra(EXTRA_ACTIVITY)?.trim()
+        if (!extraActivity.isNullOrBlank()) {
+            _timerStateFlow.update { it.copy(selectedActivity = extraActivity) }
+        }
+
         when (action) {
             ACTION_START -> handleStart()
             ACTION_PAUSE -> handlePause()
@@ -373,6 +381,7 @@ class FocusTimerService : Service() {
         val isFreshStart = !state.isPaused || state.remainingSeconds <= 0 || state.remainingSeconds == state.totalSeconds
         if (isFreshStart) {
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = ""
         }
         if (state.remainingSeconds <= 0) {
             val secs = state.getDurationMinutes() * 60
@@ -443,8 +452,21 @@ class FocusTimerService : Service() {
             }
             val startTime = sdf.format(cal.time)
             val sessionUuid = java.util.UUID.randomUUID().toString()
+            val activityLabel = current.selectedActivity.ifBlank { "Study / Exam Prep" }
+            val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
 
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = ""
+            com.simats.focusflow.data.session.FocusStatsStore.recordActivitySession(
+                context = applicationContext,
+                activityType = activityLabel,
+                durationMinutes = elapsedMinutes,
+                status = "incomplete",
+                timestampMillis = now.time,
+                sessionUuid = sessionUuid,
+                platformSource = "Android",
+                statusReason = "Ended early before completion"
+            )
 
             serviceScope.launch {
                 repository.logSession(
@@ -454,7 +476,11 @@ class FocusTimerService : Service() {
                     durationSeconds = elapsedSeconds,
                     startTime = startTime,
                     endTime = endTime,
-                    tag = current.selectedActivity.ifBlank { "Focus Sprint" },
+                    tag = activityLabel,
+                    activityType = activityLabel,
+                    platformSource = "Android",
+                    statusReason = "Ended early before completion",
+                    clientDate = clientDate,
                     status = "incomplete",
                     sessionUuid = sessionUuid
                 )
@@ -692,8 +718,9 @@ class FocusTimerService : Service() {
     private fun checkStrictFocusForegroundApp() {
         val fgPkg = com.simats.focusflow.utils.UsageStatsHelper.getForegroundPackageName(applicationContext) ?: return
         if (com.simats.focusflow.utils.UsageStatsHelper.isBlockedDistractingApp(applicationContext, fgPkg)) {
-            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
             val appLabel = com.simats.focusflow.utils.UsageStatsHelper.getAppLabel(applicationContext, fgPkg)
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = "Blocked app opened: $appLabel"
             val currentTimestamp = System.currentTimeMillis()
             if (currentTimestamp - lastDistractionLogTime > 15000L) {
                 lastDistractionLogTime = currentTimestamp
@@ -756,17 +783,34 @@ class FocusTimerService : Service() {
             updateOngoingNotification()
 
             val rawViolation = com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation
+            val rawReason = com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason
             android.util.Log.d("FLOW_SCORE", "onTimerFinished pre-check: hasSessionViolation=$rawViolation, isStrictFocus=${current.isStrictFocus}, duration=$sessionDuration")
             val isDisqualified = current.isStrictFocus && rawViolation
+            val effectiveReason = if (isDisqualified) rawReason.ifBlank { "Blocked app opened" } else ""
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
-            val sessionStatus = if (isDisqualified) "abandoned" else "completed"
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = ""
+            val sessionStatus = if (isDisqualified) "incomplete" else "completed"
             android.util.Log.d("FLOW_SCORE", "onTimerFinished post-check: isDisqualified=$isDisqualified, status=$sessionStatus")
+
+            val sessionUuid = java.util.UUID.randomUUID().toString()
+            val activityLabel = current.selectedActivity.ifBlank { "Study / Exam Prep" }
+            val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
+
+            com.simats.focusflow.data.session.FocusStatsStore.recordActivitySession(
+                context = applicationContext,
+                activityType = activityLabel,
+                durationMinutes = sessionDuration,
+                status = sessionStatus,
+                timestampMillis = now.time,
+                sessionUuid = sessionUuid,
+                platformSource = "Android",
+                statusReason = effectiveReason
+            )
 
             if (!isDisqualified) {
                 com.simats.focusflow.data.session.FocusStatsStore.recordCleanFocusSession(applicationContext)
             }
 
-            val sessionUuid = java.util.UUID.randomUUID().toString()
             serviceScope.launch {
                 repository.logSession(
                     userId = current.activeUserId,
@@ -775,7 +819,11 @@ class FocusTimerService : Service() {
                     durationSeconds = sessionDuration * 60,
                     startTime = startTime,
                     endTime = endTime,
-                    tag = current.selectedActivity.ifBlank { "Focus Sprint" },
+                    tag = activityLabel,
+                    activityType = activityLabel,
+                    platformSource = "Android",
+                    statusReason = effectiveReason.ifBlank { null },
+                    clientDate = clientDate,
                     status = sessionStatus,
                     sessionUuid = sessionUuid
                 )

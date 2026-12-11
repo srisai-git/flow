@@ -243,6 +243,15 @@ data class LogSessionRequest(
     @SerializedName("tag")
     val tag: String? = null,
 
+    @SerializedName("activity_type")
+    val activityType: String? = null,
+
+    @SerializedName("platform_source")
+    val platformSource: String = "Android",
+
+    @SerializedName("status_reason")
+    val statusReason: String? = null,
+
     @SerializedName("status")
     val status: String = "completed",
 
@@ -251,6 +260,9 @@ data class LogSessionRequest(
 
     @SerializedName("completed_at")
     val completedAt: String? = null,
+
+    @SerializedName("client_date")
+    val clientDate: String? = null,
 
     @SerializedName("session_uuid")
     val sessionUuid: String? = null
@@ -292,6 +304,15 @@ data class FocusSessionRecord(
 
     @SerializedName("tag")
     val tag: String = "",
+
+    @SerializedName("activity_type")
+    val activityType: String = "",
+
+    @SerializedName("platform_source")
+    val platformSource: String = "Android",
+
+    @SerializedName("status_reason")
+    val statusReason: String? = null,
 
     @SerializedName("status")
     val status: String = "completed",

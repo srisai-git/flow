@@ -2,13 +2,30 @@ package com.simats.focusflow.data.session
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
+import com.simats.focusflow.data.models.FocusSessionRecord
 import com.simats.focusflow.data.models.StreakData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
+
+data class ActivitySessionLog(
+    val sessionUuid: String,
+    val activityType: String,
+    val durationMinutes: Int,
+    val status: String,
+    val timestampMillis: Long,
+    val platformSource: String = "Android",
+    val statusReason: String = ""
+)
 
 data class FocusStats(
     val consistencyScore: Int = 0,
@@ -29,9 +46,14 @@ object FocusStatsStore {
     private const val KEY_FIRST_DATE = "first_focus_date"
     private const val KEY_LAST_DATE = "last_focus_date"
     private const val KEY_CONSISTENCY_SCORE = "consistency_score"
+    private const val KEY_ACTIVITY_LOGS = "activity_logs_json"
+    private const val MAX_STORED_LOGS = 100
 
     private val _statsFlow = MutableStateFlow(FocusStats())
     val statsFlow: StateFlow<FocusStats> = _statsFlow.asStateFlow()
+
+    private val _activityLogsFlow = MutableStateFlow<List<ActivitySessionLog>>(emptyList())
+    val activityLogsFlow: StateFlow<List<ActivitySessionLog>> = _activityLogsFlow.asStateFlow()
 
     fun init(context: Context): FocusStats {
         return recalculateForToday(context.applicationContext)
@@ -42,6 +64,125 @@ object FocusStatsStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
         _statsFlow.value = FocusStats()
+        _activityLogsFlow.value = emptyList()
+    }
+
+    private fun loadActivityLogs(prefs: SharedPreferences): List<ActivitySessionLog> {
+        val raw = prefs.getString(KEY_ACTIVITY_LOGS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val items = mutableListOf<ActivitySessionLog>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                items.add(
+                    ActivitySessionLog(
+                        sessionUuid = obj.optString("sessionUuid", ""),
+                        activityType = obj.optString("activityType", "Study / Exam Prep").ifBlank { "Study / Exam Prep" },
+                        durationMinutes = obj.optInt("durationMinutes", 0).coerceAtLeast(1),
+                        status = obj.optString("status", "completed").ifBlank { "completed" },
+                        timestampMillis = obj.optLong("timestampMillis", System.currentTimeMillis()),
+                        platformSource = obj.optString("platformSource", "Android").ifBlank { "Android" },
+                        statusReason = obj.optString("statusReason", "")
+                    )
+                )
+            }
+            items.sortedByDescending { it.timestampMillis }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveActivityLogs(prefs: SharedPreferences, logs: List<ActivitySessionLog>) {
+        val trimmed = logs.sortedByDescending { it.timestampMillis }.take(MAX_STORED_LOGS)
+        val arr = JSONArray()
+        trimmed.forEach { item ->
+            val obj = JSONObject().apply {
+                put("sessionUuid", item.sessionUuid)
+                put("activityType", item.activityType)
+                put("durationMinutes", item.durationMinutes)
+                put("status", item.status)
+                put("timestampMillis", item.timestampMillis)
+                put("platformSource", item.platformSource)
+                put("statusReason", item.statusReason)
+            }
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_ACTIVITY_LOGS, arr.toString()).apply()
+        _activityLogsFlow.value = trimmed
+    }
+
+    @Synchronized
+    fun recordActivitySession(
+        context: Context,
+        activityType: String,
+        durationMinutes: Int,
+        status: String,
+        timestampMillis: Long = System.currentTimeMillis(),
+        sessionUuid: String = UUID.randomUUID().toString(),
+        platformSource: String = "Android",
+        statusReason: String = ""
+    ): List<ActivitySessionLog> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = loadActivityLogs(prefs).toMutableList()
+        val cleanActivity = activityType.trim().ifBlank { "Study / Exam Prep" }
+        val cleanStatus = if (status.equals("completed", ignoreCase = true)) "completed" else "incomplete"
+        val cleanPlatform = if (platformSource.contains("web", ignoreCase = true)) "Web" else "Android"
+        val cleanReason = if (cleanStatus == "completed") "" else statusReason.trim()
+        val entry = ActivitySessionLog(
+            sessionUuid = sessionUuid,
+            activityType = cleanActivity,
+            durationMinutes = durationMinutes.coerceAtLeast(1),
+            status = cleanStatus,
+            timestampMillis = timestampMillis,
+            platformSource = cleanPlatform,
+            statusReason = cleanReason
+        )
+        existing.removeAll { it.sessionUuid.isNotBlank() && it.sessionUuid == sessionUuid }
+        existing.add(0, entry)
+        saveActivityLogs(prefs, existing)
+        return _activityLogsFlow.value
+    }
+
+    @Synchronized
+    fun syncActivityLogsFromServer(context: Context, remoteSessions: List<FocusSessionRecord>) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val local = loadActivityLogs(prefs)
+        val byUuid = linkedMapOf<String, ActivitySessionLog>()
+        local.forEach { item ->
+            val key = item.sessionUuid.ifBlank { "${item.timestampMillis}_${item.activityType}" }
+            byUuid[key] = item
+        }
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+        remoteSessions.forEach { rec ->
+            if (rec.sessionType.contains("break", ignoreCase = true)) return@forEach
+            val key = rec.sessionUuid.ifBlank { "srv_${rec.id}" }
+            if (!byUuid.containsKey(key)) {
+                val parsedMs = try {
+                    val dateStr = rec.completedAt.ifBlank { rec.startedAt }
+                    sdf.parse(dateStr)?.time ?: System.currentTimeMillis()
+                } catch (_: Exception) {
+                    System.currentTimeMillis()
+                }
+                val label = rec.activityType.ifBlank {
+                    rec.taskCategory.ifBlank {
+                        rec.tag.ifBlank { "Study / Exam Prep" }
+                    }
+                }
+                val normalizedStatus = if (rec.status.equals("completed", ignoreCase = true)) "completed" else "incomplete"
+                val cleanPlatform = if (rec.platformSource.contains("web", ignoreCase = true)) "Web" else "Android"
+                val cleanReason = if (normalizedStatus == "completed") "" else (rec.statusReason ?: "")
+                byUuid[key] = ActivitySessionLog(
+                    sessionUuid = key,
+                    activityType = label,
+                    durationMinutes = rec.durationMinutes.coerceAtLeast(1),
+                    status = normalizedStatus,
+                    timestampMillis = parsedMs,
+                    platformSource = cleanPlatform,
+                    statusReason = cleanReason
+                )
+            }
+        }
+        saveActivityLogs(prefs, byUuid.values.toList())
     }
 
     @SuppressLint("NewApi")
@@ -83,6 +224,7 @@ object FocusStatsStore {
 
         val today = todayDate()
         val todayStr = today.toString()
+        _activityLogsFlow.value = loadActivityLogs(prefs)
 
         if (totalSessions <= 0 || activeDays <= 0 || firstDate.isNullOrBlank()) {
             val zeroStats = FocusStats()
@@ -125,6 +267,7 @@ object FocusStatsStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val today = todayDate()
         val todayStr = today.toString()
+        _activityLogsFlow.value = loadActivityLogs(prefs)
         val yesterdayStr = yesterdayString()
 
         var totalSessions = prefs.getInt(KEY_TOTAL_SESSIONS, 0)

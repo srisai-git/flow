@@ -128,6 +128,7 @@ class ProductivityRepository(
                         sessionType = session.sessionType,
                         taskId = session.taskId,
                         tag = session.taskCategory.ifBlank { null },
+                        activityType = session.taskCategory.ifBlank { "Study / Exam Prep" },
                         status = session.status,
                         startedAt = session.startedAt,
                         completedAt = session.completedAt,
@@ -494,9 +495,20 @@ class ProductivityRepository(
         taskTitle: String? = null,
         taskCategory: String? = null,
         tag: String? = null,
+        activityType: String? = null,
+        platformSource: String = "Android",
+        statusReason: String? = null,
+        clientDate: String? = null,
         status: String = "completed",
         sessionUuid: String = java.util.UUID.randomUUID().toString()
     ): Result<LogSessionResponse> = withContext(Dispatchers.IO) {
+        val effectiveActivity = activityType?.trim()?.ifBlank { null }
+            ?: tag?.trim()?.ifBlank { null }
+            ?: taskCategory?.trim()?.ifBlank { null }
+            ?: "Study / Exam Prep"
+        val effectiveClientDate = clientDate?.trim()?.ifBlank { null }
+            ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
         val now = System.currentTimeMillis()
         val paramKey = "$userId-$durationMinutes-$sessionType-$taskId"
         if (now - lastLogSessionTime < 4000L && lastLogSessionParams == paramKey) {
@@ -516,7 +528,7 @@ class ProductivityRepository(
                     startTime = startTime,
                     endTime = endTime,
                     taskTitle = taskTitle,
-                    taskCategory = taskCategory ?: tag,
+                    taskCategory = effectiveActivity,
                     sessionUuid = sessionUuid,
                     isSynced = false
                 )
@@ -530,10 +542,14 @@ class ProductivityRepository(
                 durationMinutes = durationMinutes,
                 sessionType = sessionType,
                 taskId = taskId,
-                tag = tag ?: taskCategory,
+                tag = effectiveActivity,
+                activityType = effectiveActivity,
+                platformSource = platformSource,
+                statusReason = statusReason,
                 status = status,
                 startedAt = startTime,
                 completedAt = endTime,
+                clientDate = effectiveClientDate,
                 sessionUuid = sessionUuid
             )
             val response = try {
@@ -589,6 +605,11 @@ class ProductivityRepository(
                         val timeKey = session.startedAt.take(16)
                         "${session.userId}_${timeKey}_${session.durationMinutes}"
                     }
+                }
+                appContext?.let { ctx ->
+                    try {
+                        com.simats.focusflow.data.session.FocusStatsStore.syncActivityLogsFromServer(ctx, merged)
+                    } catch (_: Exception) {}
                 }
                 Result.success(merged)
             } else {

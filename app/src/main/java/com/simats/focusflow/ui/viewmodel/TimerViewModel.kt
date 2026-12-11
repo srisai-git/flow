@@ -330,7 +330,7 @@ class TimerViewModel(
             } else {
                 activeSessionId = java.util.UUID.randomUUID().toString()
                 isSessionPersisted.set(false)
-                FocusTimerService.startTimer(ctx, currentUserId)
+                FocusTimerService.startTimer(ctx, currentUserId, _uiState.value.selectedActivity)
             }
         }
     }
@@ -338,6 +338,9 @@ class TimerViewModel(
     companion object {
         @Volatile
         var hasSessionViolation: Boolean = false
+
+        @Volatile
+        var sessionViolationReason: String = ""
 
         @Volatile
         var hasPromptedAccessibilityThisSession: Boolean = false
@@ -350,15 +353,19 @@ class TimerViewModel(
     fun markStrictViolation() {
         isStrictClean = false
         hasSessionViolation = true
+        if (sessionViolationReason.isBlank()) {
+            sessionViolationReason = "Blocked app opened"
+        }
     }
 
     fun startTimer() {
         isStrictClean = true
         hasSessionViolation = false
+        sessionViolationReason = ""
         activeSessionId = java.util.UUID.randomUUID().toString()
         isSessionPersisted.set(false)
         appContext?.let { ctx ->
-            FocusTimerService.startTimer(ctx, currentUserId)
+            FocusTimerService.startTimer(ctx, currentUserId, _uiState.value.selectedActivity)
         }
     }
 

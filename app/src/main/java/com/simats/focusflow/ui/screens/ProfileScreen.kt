@@ -57,9 +57,12 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.simats.focusflow.data.models.ProfileData
+import com.simats.focusflow.data.repository.ProductivityRepository
+import com.simats.focusflow.data.session.FocusStatsStore
 import com.simats.focusflow.data.session.SessionManager
 import com.simats.focusflow.ui.components.AmbientMeshGlowHeader
 import com.simats.focusflow.ui.components.FlowLoadingIndicator
+import com.simats.focusflow.ui.components.FocusActivitySection
 import com.simats.focusflow.ui.components.bounceClick
 import com.simats.focusflow.ui.theme.FocusFlowTheme
 import com.simats.focusflow.ui.viewmodel.ProfileViewModel
@@ -122,10 +125,18 @@ fun ProfileScreen(
     var showStreakDetailSheet by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val focusStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
+    val focusStats by FocusStatsStore.statsFlow.collectAsState()
+    val activityLogs by FocusStatsStore.activityLogsFlow.collectAsState()
 
     LaunchedEffect(Unit) {
-        com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(context)
+        FocusStatsStore.recalculateForToday(context)
+    }
+
+    LaunchedEffect(profile.id) {
+        if (profile.id > 0) {
+            ProductivityRepository.init(context)
+            ProductivityRepository().getRecentSessions(profile.id, 50)
+        }
     }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -337,6 +348,10 @@ fun ProfileScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            FocusActivitySection(activityLogs = activityLogs)
 
             Spacer(modifier = Modifier.height(28.dp))
 

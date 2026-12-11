@@ -63,6 +63,9 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.simats.focusflow.data.models.HabitItem
+import com.simats.focusflow.data.repository.ProductivityRepository
+import com.simats.focusflow.data.session.FocusStatsStore
+import com.simats.focusflow.ui.components.FocusActivitySection
 import com.simats.focusflow.data.models.TaskItem
 import com.simats.focusflow.data.session.SessionManager
 import com.simats.focusflow.ui.components.AmbientMeshGlowHeader
@@ -132,8 +135,16 @@ fun DashboardScreen(
 
     val colors = FocusFlowTheme.colors
     val uiState by viewModel.uiState.collectAsState()
-    val focusStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
+    val focusStats by FocusStatsStore.statsFlow.collectAsState()
+    val activityLogs by FocusStatsStore.activityLogsFlow.collectAsState()
     val data = uiState.data
+
+    LaunchedEffect(uiState.userId) {
+        if (uiState.userId > 0) {
+            ProductivityRepository.init(context)
+            ProductivityRepository().getRecentSessions(uiState.userId, 50)
+        }
+    }
     val scope = rememberCoroutineScope()
 
     val currentDateStr = remember {
@@ -491,6 +502,10 @@ fun DashboardScreen(
                 onClick = onNavigateToDistraction
             )
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        FocusActivitySection(activityLogs = activityLogs)
 
         Spacer(modifier = Modifier.height(24.dp))
 
