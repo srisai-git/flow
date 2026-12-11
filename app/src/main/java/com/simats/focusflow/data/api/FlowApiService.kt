@@ -12,7 +12,10 @@ import retrofit2.http.Query
 interface FlowApiService {
 
     @GET("get_dashboard.php")
-    suspend fun getDashboard(@Query("user_id") userId: Int): Response<DashboardResponse>
+    suspend fun getDashboard(
+        @Query("user_id") userId: Int,
+        @Query("client_date") clientDate: String? = null
+    ): Response<DashboardResponse>
 
     @GET("tasks.php")
     suspend fun getTasks(@Query("user_id") userId: Int): Response<TasksResponse>
@@ -67,7 +70,10 @@ interface FlowApiService {
     ): Response<StreakResponse>
 
     @GET("get_profile.php")
-    suspend fun getProfile(@Query("user_id") userId: Int): Response<GetProfileResponse>
+    suspend fun getProfile(
+        @Query("user_id") userId: Int,
+        @Query("client_date") clientDate: String? = null
+    ): Response<GetProfileResponse>
 
     @POST("update_profile.php")
     suspend fun updateProfile(@Body request: UpdateProfileRequest): Response<UpdateProfileResponse>

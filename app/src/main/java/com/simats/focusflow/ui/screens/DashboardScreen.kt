@@ -116,6 +116,20 @@ fun DashboardScreen(
         viewModel.initSessionManager(context, sessionMgr)
     }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(context)
+                viewModel.loadDashboard(showLoadingIndicator = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val colors = FocusFlowTheme.colors
     val uiState by viewModel.uiState.collectAsState()
     val focusStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
@@ -258,8 +272,9 @@ fun DashboardScreen(
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
+                        android.util.Log.d("FLOW_SCORE", "Home UI rendered consistencyScore=${focusStats.consistencyScore}, currentStreak=${focusStats.currentStreak}")
                         Text(
-                            text = "${focusStats.consistencyScore}%",
+                            text = if (focusStats.currentStreak > 0) "${focusStats.currentStreak}d • ${focusStats.consistencyScore}%" else "${focusStats.consistencyScore}%",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF10B981)
@@ -417,7 +432,7 @@ fun DashboardScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         val weeklyTrend = listOf(20f, 40f, 35f, 60f, 50f, 75f, (data.focusMinutesToday.toFloat()).coerceAtLeast(15f))
-        val streakTrend = listOf(1f, 2f, 3f, 3f, 4f, 5f, data.streakDays.toFloat().coerceAtLeast(1f))
+        val streakTrend = listOf(1f, 2f, 3f, 3f, 4f, 5f, maxOf(focusStats.currentStreak, data.streakDays).toFloat().coerceAtLeast(1f))
         val taskTrend = listOf(1f, 3f, 2f, 4f, 3f, 5f, data.completedTaskCount.toFloat().coerceAtLeast(1f))
         val distractTrend = listOf(3f, 2f, 2f, 1f, 1f, 0f, 0f)
 
@@ -788,6 +803,11 @@ fun StreakModalSheetContent(
     onShare: () -> Unit
 ) {
     val colors = FocusFlowTheme.colors
+    val liveStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
+    val effectiveConsistency = maxOf(consistencyScore, liveStats.consistencyScore)
+    val effectiveCurrentStreak = maxOf(currentStreak, liveStats.currentStreak)
+    val effectiveLongestStreak = maxOf(longestStreak, liveStats.longestStreak, effectiveCurrentStreak)
+    val effectiveTotalSessions = maxOf(totalSessionsCompleted, liveStats.totalSessions)
     var showConsistencyInfo by remember { mutableStateOf(false) }
 
     Column(
@@ -838,7 +858,7 @@ fun StreakModalSheetContent(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "$consistencyScore%",
+                                text = "$effectiveConsistency%",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -901,7 +921,7 @@ fun StreakModalSheetContent(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            text = if (currentStreak == 1) "1 day" else "$currentStreak days",
+                            text = if (effectiveCurrentStreak == 1) "1 day" else "$effectiveCurrentStreak days",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -916,7 +936,6 @@ fun StreakModalSheetContent(
 
                 HorizontalDivider(thickness = 1.dp, color = Color(0xFF262338))
 
-                // Row 3: Longest Streak
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -932,7 +951,7 @@ fun StreakModalSheetContent(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            text = if (longestStreak == 1) "1 day" else "$longestStreak days",
+                            text = if (effectiveLongestStreak == 1) "1 day" else "$effectiveLongestStreak days",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -947,7 +966,6 @@ fun StreakModalSheetContent(
 
                 HorizontalDivider(thickness = 1.dp, color = Color(0xFF262338))
 
-                // Row 4: Total Sessions Completed
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -963,7 +981,7 @@ fun StreakModalSheetContent(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            text = "$totalSessionsCompleted",
+                            text = "$effectiveTotalSessions",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White

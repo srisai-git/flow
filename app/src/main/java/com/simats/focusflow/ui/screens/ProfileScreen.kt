@@ -132,6 +132,7 @@ fun ProfileScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(context)
                 viewModel.loadProfile()
             }
         }
@@ -326,10 +327,11 @@ fun ProfileScreen(
                     modifier = Modifier.weight(1f)
                 )
 
+                android.util.Log.d("FLOW_SCORE", "Profile UI rendered consistencyScore=${focusStats.consistencyScore}, currentStreak=${focusStats.currentStreak}")
                 StatSummaryCard(
                     icon = Icons.Default.Star,
                     value = "${focusStats.consistencyScore}%",
-                    label = "Consistency",
+                    label = if (focusStats.currentStreak > 0) "${focusStats.currentStreak}d Streak" else "Consistency",
                     iconTint = Color(0xFF10B981),
                     onClick = { showStreakDetailSheet = true },
                     modifier = Modifier.weight(1f)

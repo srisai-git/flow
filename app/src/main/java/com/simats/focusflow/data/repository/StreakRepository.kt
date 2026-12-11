@@ -1,5 +1,6 @@
 package com.simats.focusflow.data.repository
 
+import android.annotation.SuppressLint
 import android.util.Log
 import com.simats.focusflow.data.api.FlowApiService
 import com.simats.focusflow.data.api.RetrofitClient
@@ -7,13 +8,8 @@ import com.simats.focusflow.data.local.FocusSessionDatabase
 import com.simats.focusflow.data.models.StreakData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-
-
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 class StreakRepository(
     private val apiService: FlowApiService = RetrofitClient.flowApiService
@@ -30,6 +26,8 @@ class StreakRepository(
         private var cachedStreakTime = 0L
         @Volatile
         private var cachedStreakUserId = -1
+        @Volatile
+        private var cachedStreakDate = ""
 
         fun getInstance(): StreakRepository {
             return instance ?: synchronized(this) {
@@ -41,16 +39,18 @@ class StreakRepository(
             cachedStreakTime = 0L
             cachedStreakData = null
             cachedStreakUserId = -1
+            cachedStreakDate = ""
         }
     }
 
+    @SuppressLint("NewApi")
     suspend fun getStreaks(userId: Int): Result<StreakData> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (cachedStreakUserId == userId && now - cachedStreakTime < 5000L && cachedStreakData != null) {
+        val clientDate = LocalDate.now().toString()
+        if (cachedStreakUserId == userId && cachedStreakDate == clientDate && now - cachedStreakTime < 5000L && cachedStreakData != null) {
             return@withContext Result.success(cachedStreakData!!)
         }
         try {
-            val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             Log.d(TAG, "Fetching streaks over network for userId: $userId, clientDate: $clientDate")
             val response = apiService.getStreaks(userId, clientDate)
             if (response.isSuccessful && response.body()?.status == "success") {
@@ -58,13 +58,15 @@ class StreakRepository(
                 cachedStreakData = data
                 cachedStreakTime = now
                 cachedStreakUserId = userId
-                Log.d(TAG, "Streaks fetched successfully: current=${data.currentStreak}, longest=${data.longestStreak}")
+                cachedStreakDate = clientDate
+                Log.d(TAG, "Streaks fetched successfully: current=${data.currentStreak}, longest=${data.longestStreak}, consistency=${data.consistencyScore}")
                 Result.success(data)
             } else {
                 val fallback = calculateFallbackStreak(userId)
                 cachedStreakData = fallback
                 cachedStreakTime = now
                 cachedStreakUserId = userId
+                cachedStreakDate = clientDate
                 Log.w(TAG, "Network streaks returned error code: ${response.code()}, falling back to local cache")
                 Result.success(fallback)
             }
@@ -74,9 +76,10 @@ class StreakRepository(
         }
     }
 
+    @SuppressLint("NewApi")
     suspend fun updateStreak(userId: Int, streakCount: Int): Result<StreakData> = withContext(Dispatchers.IO) {
         try {
-            val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val clientDate = LocalDate.now().toString()
             Log.d(TAG, "Updating streak on backend for userId: $userId, count: $streakCount, clientDate: $clientDate")
             val response = apiService.updateStreak(userId, streakCount, clientDate)
             if (response.isSuccessful && response.body()?.status == "success") {
@@ -84,6 +87,7 @@ class StreakRepository(
                 cachedStreakData = data
                 cachedStreakTime = System.currentTimeMillis()
                 cachedStreakUserId = userId
+                cachedStreakDate = clientDate
                 Result.success(data)
             } else {
                 Result.success(calculateFallbackStreak(userId))
@@ -94,6 +98,7 @@ class StreakRepository(
         }
     }
 
+    @SuppressLint("NewApi")
     private suspend fun calculateFallbackStreak(userId: Int): StreakData {
         return try {
             val ctx = ProductivityRepository.appContext
@@ -102,68 +107,58 @@ class StreakRepository(
             val sessions = db.getRecentSessions(userId, 500).filter {
                 it.status.equals("completed", ignoreCase = true) && !it.sessionType.contains("break", ignoreCase = true)
             }
+            val today = LocalDate.now()
+            val todayStr = today.toString()
+            val yesterday = today.minusDays(1)
+            val yesterdayStr = yesterday.toString()
             val activeDates = mutableSetOf<String>()
             for (s in sessions) {
                 val d = if (s.completedAt.length >= 10) s.completedAt.take(10) else s.startedAt.take(10)
-                if (d.length == 10 && d.contains("-")) activeDates.add(d)
+                if (d.length == 10 && d.contains("-") && d <= todayStr) activeDates.add(d)
             }
-            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
             val sortedDates = activeDates.sortedDescending()
             if (sortedDates.isEmpty()) {
                 return StreakData(userId = userId, currentStreak = 0, longestStreak = 0, totalActiveDays = 0)
             }
 
-            val cal = Calendar.getInstance()
-            cal.set(Calendar.HOUR_OF_DAY, 0)
-            cal.set(Calendar.MINUTE, 0)
-            cal.set(Calendar.SECOND, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-            val todayDate = cal.time
-            cal.add(Calendar.DAY_OF_YEAR, -1)
-            val yesterdayDate = cal.time
-            val yesterdayStr = sdf.format(yesterdayDate)
-
             var currentStreak = 0
             if (sortedDates.first() == todayStr) {
-                val checkCal = Calendar.getInstance().apply { time = todayDate }
+                var checkDate = today
                 for (d in sortedDates) {
-                    if (d == sdf.format(checkCal.time)) {
+                    if (d == checkDate.toString()) {
                         currentStreak++
-                        checkCal.add(Calendar.DAY_OF_YEAR, -1)
+                        checkDate = checkDate.minusDays(1)
                     } else {
                         break
                     }
                 }
             } else if (sortedDates.first() == yesterdayStr) {
-                val checkCal = Calendar.getInstance().apply { time = yesterdayDate }
+                var checkDate = yesterday
                 for (d in sortedDates) {
-                    if (d == sdf.format(checkCal.time)) {
+                    if (d == checkDate.toString()) {
                         currentStreak++
-                        checkCal.add(Calendar.DAY_OF_YEAR, -1)
+                        checkDate = checkDate.minusDays(1)
                     } else {
                         break
                     }
                 }
-            } else {
-                currentStreak = 0
             }
 
             var longestStreak = 0
             var tempStreak = 0
-            var prevDate: Date? = null
+            var prevDate: LocalDate? = null
             val ascDates = sortedDates.reversed().mapNotNull {
-                try { sdf.parse(it) } catch (_: Exception) { null }
+                try { LocalDate.parse(it) } catch (_: Exception) { null }
             }
             for (cur in ascDates) {
                 if (prevDate == null) {
                     tempStreak = 1
                 } else {
-                    val diff = ((cur.time - prevDate.time) / (1000 * 60 * 60 * 24)).toInt()
-                    if (diff == 1) {
+                    val diff = ChronoUnit.DAYS.between(prevDate, cur)
+                    if (diff == 1L) {
                         tempStreak++
-                    } else if (diff > 1) {
+                    } else if (diff > 1L) {
                         tempStreak = 1
                     }
                 }
@@ -180,11 +175,9 @@ class StreakRepository(
             val activeFocusDays = sortedDates.size
             val totalSessionsCompleted = sessions.size
             val consistencyScore = if (firstFocusDate != null && activeFocusDays > 0) {
-                val firstDt = try { sdf.parse(firstFocusDate) } catch (_: Exception) { null }
-                val totalDays = if (firstDt != null) {
-                    maxOf(1, ((todayDate.time - firstDt.time) / (1000L * 60 * 60 * 24)).toInt() + 1)
-                } else 1
-                minOf(100, kotlin.math.round((activeFocusDays.toFloat() / totalDays) * 100f).toInt())
+                val firstDt = try { LocalDate.parse(firstFocusDate) } catch (_: Exception) { today }
+                val totalDays = maxOf(1L, ChronoUnit.DAYS.between(firstDt, today) + 1L)
+                minOf(100, kotlin.math.round((activeFocusDays.toFloat() / totalDays.toFloat()) * 100f).toInt())
             } else 0
 
             StreakData(

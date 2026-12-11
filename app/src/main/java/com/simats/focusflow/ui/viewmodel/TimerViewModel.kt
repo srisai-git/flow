@@ -9,6 +9,8 @@ import com.simats.focusflow.data.models.FocusSessionRecord
 import com.simats.focusflow.data.repository.ProductivityRepository
 import com.simats.focusflow.data.session.SessionManager
 import com.simats.focusflow.service.FocusTimerService
+import com.simats.focusflow.service.SmartBreakCategory
+import com.simats.focusflow.service.SmartBreakManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +46,16 @@ data class TimerUiState(
     val recentSessions: List<FocusSessionRecord> = emptyList(),
     val toastMessage: String? = null,
     val isSettingsOpen: Boolean = false,
-    val isHistoryOpen: Boolean = false
+    val isHistoryOpen: Boolean = false,
+    val smartMidBreaksEnabled: Boolean = true,
+    val smartBreakPromptVisible: Boolean = false,
+    val smartBreakCategory: SmartBreakCategory = SmartBreakCategory.HYDRATION,
+    val smartBreakTitle: String = "Hydration Break",
+    val smartBreakSuggestion: String? = null,
+    val smartBreakReason: String = "Attention naturally dips after 25–50 mins of continuous focus",
+    val smartBreakDurationMinutes: Int = SmartBreakManager.MICRO_BREAK_MINUTES,
+    val isMidSessionBreakActive: Boolean = false,
+    val selectedActivity: String = "Study / Exam Prep"
 ) {
     val progress: Float
         get() = if (totalSeconds > 0) remainingSeconds.toFloat() / totalSeconds.toFloat() else 0f
@@ -95,7 +106,16 @@ class TimerViewModel(
                             isRunning = serviceState.isRunning,
                             isPaused = !serviceState.isRunning && serviceState.remainingSeconds > 0 && serviceState.remainingSeconds < serviceState.totalSeconds,
                             completedSessions = serviceState.completedSessions,
-                            toastMessage = serviceState.toastMessage
+                            toastMessage = serviceState.toastMessage,
+                            smartMidBreaksEnabled = serviceState.smartMidBreaksEnabled,
+                            smartBreakPromptVisible = serviceState.smartBreakPromptVisible,
+                            smartBreakCategory = serviceState.smartBreakCategory,
+                            smartBreakTitle = serviceState.smartBreakTitle,
+                            smartBreakSuggestion = serviceState.smartBreakSuggestion,
+                            smartBreakReason = serviceState.smartBreakReason,
+                            smartBreakDurationMinutes = serviceState.smartBreakDurationMinutes,
+                            isMidSessionBreakActive = serviceState.isMidSessionBreakActive,
+                            selectedActivity = serviceState.selectedActivity
                         )
                     }
                 }
@@ -119,6 +139,12 @@ class TimerViewModel(
         ProductivityRepository.init(context)
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val smartEnabled = manager.smartMidBreaksEnabledFlow.first()
+                _uiState.update { it.copy(smartMidBreaksEnabled = smartEnabled) }
+                FocusTimerService.setSmartMidBreaksEnabled(context.applicationContext, smartEnabled)
+            } catch (_: Exception) {
+            }
+            try {
                 val session = manager.userSessionFlow.first()
                 if (session.userId != null && session.userId > 0) {
                     currentUserId = session.userId
@@ -133,6 +159,12 @@ class TimerViewModel(
     fun initSessionManager(manager: SessionManager) {
         this.sessionManager = manager
         viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val smartEnabled = manager.smartMidBreaksEnabledFlow.first()
+                _uiState.update { it.copy(smartMidBreaksEnabled = smartEnabled) }
+                appContext?.let { FocusTimerService.setSmartMidBreaksEnabled(it, smartEnabled) }
+            } catch (_: Exception) {
+            }
             try {
                 val session = manager.userSessionFlow.first()
                 if (session.userId != null && session.userId > 0) {
@@ -327,6 +359,45 @@ class TimerViewModel(
         isSessionPersisted.set(false)
         appContext?.let { ctx ->
             FocusTimerService.startTimer(ctx, currentUserId)
+        }
+    }
+
+    fun requestSmartBreak() {
+        appContext?.let { ctx ->
+            FocusTimerService.requestSmartBreak(ctx)
+        }
+    }
+
+    fun startMidSessionBreak() {
+        appContext?.let { ctx ->
+            FocusTimerService.startMidSessionBreak(ctx)
+        }
+    }
+
+    fun skipMidSessionBreak() {
+        appContext?.let { ctx ->
+            FocusTimerService.skipMidSessionBreak(ctx)
+        }
+    }
+
+    fun setSmartMidBreaksEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                smartMidBreaksEnabled = enabled,
+                smartBreakPromptVisible = if (!enabled) false else it.smartBreakPromptVisible
+            )
+        }
+        appContext?.let { ctx ->
+            FocusTimerService.setSmartMidBreaksEnabled(ctx, enabled)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            sessionManager?.setSmartMidBreaksEnabled(enabled)
+        }
+    }
+
+    fun setSelectedActivity(activity: String) {
+        appContext?.let { ctx ->
+            FocusTimerService.setSelectedActivity(ctx, activity)
         }
     }
 

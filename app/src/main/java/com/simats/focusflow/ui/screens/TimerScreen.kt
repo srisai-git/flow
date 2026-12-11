@@ -1,5 +1,6 @@
 package com.simats.focusflow.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,6 +11,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -37,10 +43,13 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +81,8 @@ import com.simats.focusflow.data.local.FocusSessionDatabase
 import com.simats.focusflow.data.models.FocusSessionRecord
 import com.simats.focusflow.data.repository.ProductivityRepository
 import com.simats.focusflow.data.session.SessionManager
+import com.simats.focusflow.service.SmartBreakCategory
+import com.simats.focusflow.service.SmartBreakManager
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import com.simats.focusflow.data.session.BlockedAppsManager
 import com.simats.focusflow.service.NotificationHelper
@@ -310,6 +321,133 @@ fun TimerScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            var showCustomActivityDialog by remember { mutableStateOf(false) }
+            var customActivityInput by remember { mutableStateOf("") }
+            val presetActivities = remember {
+                listOf("Study / Exam Prep", "Coding / Project", "Reading", "Assignment", "Deep Work")
+            }
+
+            if (state.isRunning && !state.isBreak) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF12101E),
+                    border = BorderStroke(1.dp, Color(0xFF7C3AED).copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = "Focusing on: ${state.selectedActivity}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFC4B5FD),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            } else if (!state.isBreak) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "What activity are you working on?",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textMuted
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        presetActivities.forEach { act ->
+                            val isSelected = state.selectedActivity == act
+                            Surface(
+                                onClick = { viewModel.setSelectedActivity(act) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) Color(0xFF7C3AED) else Color(0xFF12101E),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) Color(0xFF8B5CF6) else Color(0xFF262338)
+                                )
+                            ) {
+                                Text(
+                                    text = act,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                        val isCustom = state.selectedActivity !in presetActivities
+                        Surface(
+                            onClick = {
+                                customActivityInput = if (isCustom) state.selectedActivity else ""
+                                showCustomActivityDialog = true
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isCustom) Color(0xFF7C3AED) else Color(0xFF12101E),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isCustom) Color(0xFF8B5CF6) else Color(0xFF262338)
+                            )
+                        ) {
+                            Text(
+                                text = if (isCustom) state.selectedActivity else "+ Custom",
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isCustom) Color.White else Color(0xFFC4B5FD),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            if (showCustomActivityDialog) {
+                AlertDialog(
+                    onDismissRequest = { showCustomActivityDialog = false },
+                    containerColor = Color(0xFF12101E),
+                    title = {
+                        Text("Custom Activity", color = Color.White, fontWeight = FontWeight.Bold)
+                    },
+                    text = {
+                        OutlinedTextField(
+                            value = customActivityInput,
+                            onValueChange = { customActivityInput = it },
+                            placeholder = { Text("e.g. Math Revision") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFF8B5CF6),
+                                unfocusedBorderColor = Color(0xFF262338),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            )
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                if (customActivityInput.isNotBlank()) {
+                                    viewModel.setSelectedActivity(customActivityInput.trim())
+                                }
+                                showCustomActivityDialog = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED))
+                        ) {
+                            Text("Save", color = Color.White)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCustomActivityDialog = false }) {
+                            Text("Cancel", color = Color(0xFF94A3B8))
+                        }
+                    }
+                )
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -392,7 +530,39 @@ fun TimerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            AnimatedVisibility(
+                visible = state.smartBreakPromptVisible && !state.isMidSessionBreakActive,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    SmartBreakBannerCard(
+                        category = state.smartBreakCategory,
+                        title = state.smartBreakTitle,
+                        suggestion = state.smartBreakSuggestion ?: "Take a few sips of water to keep your focus sharp.",
+                        reason = state.smartBreakReason,
+                        durationMinutes = state.smartBreakDurationMinutes,
+                        onTakeBreak = { viewModel.startMidSessionBreak() },
+                        onDismiss = { viewModel.skipMidSessionBreak() }
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+            }
+
+            AnimatedVisibility(
+                visible = state.isMidSessionBreakActive,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    ActiveMicroBreakBanner(
+                        onResumeFocus = { viewModel.skipBreak() }
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             TimerCountdownDial(
                 remainingSeconds = state.remainingSeconds,
@@ -520,6 +690,25 @@ fun TimerScreen(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+
+            if (state.isRunning && !state.isBreak && state.focusMinutes >= SmartBreakManager.MIN_ELIGIBLE_MINUTES && !state.isMidSessionBreakActive && !state.smartBreakPromptVisible) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    onClick = { viewModel.requestSmartBreak() },
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF7C3AED).copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.45f)),
+                    modifier = Modifier.bounceClick()
+                ) {
+                    Text(
+                        text = "Take Smart Break",
+                        fontSize = 12.sp,
+                        color = Color(0xFFC4B5FD),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -813,6 +1002,8 @@ fun TimerScreen(
                     currentFocus = state.focusMinutes,
                     currentShortBreak = state.shortBreakMinutes,
                     currentLongBreak = state.longBreakMinutes,
+                    smartMidBreaksEnabled = state.smartMidBreaksEnabled,
+                    onToggleSmartMidBreaks = { viewModel.setSmartMidBreaksEnabled(it) },
                     onDismiss = { viewModel.setSettingsOpen(false) },
                     onSave = { f, sb, lb ->
                         viewModel.updateCustomDurations(f, sb, lb)
@@ -1053,7 +1244,9 @@ private fun FocusSessionItemCard(session: FocusSessionRecord) {
                         color = colors.textPrimary
                     )
 
-                    val tag = if (session.taskTitle.isNotBlank()) {
+                    val tag = if (session.tag.isNotBlank() && session.tag != "Focus Sprint" && session.tag != "General") {
+                        session.tag
+                    } else if (session.taskTitle.isNotBlank()) {
                         session.taskTitle
                     } else if (session.taskCategory.isNotBlank()) {
                         session.taskCategory
@@ -1127,10 +1320,201 @@ private fun FocusSessionItemCard(session: FocusSessionRecord) {
 
 
 @Composable
+private fun SmartBreakBannerCard(
+    category: SmartBreakCategory,
+    title: String,
+    suggestion: String,
+    reason: String,
+    durationMinutes: Int,
+    onTakeBreak: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = FocusFlowTheme.colors
+    val accentColor = if (colors.isDark) colors.primaryLight else colors.primary
+    val categoryIcon = when (category) {
+        SmartBreakCategory.HYDRATION -> Icons.Default.WaterDrop
+        SmartBreakCategory.MEAL -> Icons.Default.Restaurant
+        SmartBreakCategory.WALK_STRETCH -> Icons.Default.DirectionsWalk
+        SmartBreakCategory.MINI_MEDITATION -> Icons.Default.SelfImprovement
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.32f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary.copy(alpha = 0.14f))
+                        .border(1.dp, colors.primary.copy(alpha = 0.3f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = categoryIcon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "SMART MICRO-BREAK (${durationMinutes}M)",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp,
+                        color = accentColor
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = suggestion,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = colors.textPrimary
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = reason,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = colors.textMuted
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onTakeBreak,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .bounceClick()
+                ) {
+                    Text(
+                        text = "Take 2-Min Break",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.32f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = colors.surfaceVariant,
+                        contentColor = accentColor
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Text(
+                        text = "Dismiss / Keep Focusing",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveMicroBreakBanner(
+    onResumeFocus: () -> Unit
+) {
+    val colors = FocusFlowTheme.colors
+    val accentColor = if (colors.isDark) colors.primaryLight else colors.primary
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.32f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Micro-Break Active",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Focus paused safely without breaking strict streak.",
+                    fontSize = 11.sp,
+                    color = colors.textMuted
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            TextButton(
+                onClick = onResumeFocus,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "Resume Focus",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CustomizeDurationsSheet(
     currentFocus: Int,
     currentShortBreak: Int,
     currentLongBreak: Int,
+    smartMidBreaksEnabled: Boolean,
+    onToggleSmartMidBreaks: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onSave: (focus: Int, shortBreak: Int, longBreak: Int) -> Unit
 ) {
@@ -1224,7 +1608,49 @@ private fun CustomizeDurationsSheet(
             )
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surfaceVariant,
+            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.14f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Smart Mid-Session Breaks",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Hydration, stretch, and reset prompts for 30m+ sessions",
+                        fontSize = 11.sp,
+                        color = colors.textMuted
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = smartMidBreaksEnabled,
+                    onCheckedChange = onToggleSmartMidBreaks,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = colors.primary,
+                        uncheckedThumbColor = colors.textMuted,
+                        uncheckedTrackColor = colors.border
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         Button(
             onClick = {

@@ -48,7 +48,22 @@ data class TimerServiceState(
     val completedSessions: Int = 0,
     val targetEndTimeMillis: Long = 0L,
     val activeUserId: Int = 1,
-    val toastMessage: String? = null
+    val toastMessage: String? = null,
+    val smartMidBreaksEnabled: Boolean = true,
+    val smartBreakPromptVisible: Boolean = false,
+    val smartBreakCategory: SmartBreakCategory = SmartBreakCategory.HYDRATION,
+    val smartBreakTitle: String = "Hydration Break",
+    val smartBreakSuggestion: String? = null,
+    val smartBreakReason: String = "Attention naturally dips after 25–50 mins of continuous focus",
+    val smartBreakDurationMinutes: Int = SmartBreakManager.MICRO_BREAK_MINUTES,
+    val isMidSessionBreakActive: Boolean = false,
+    val pausedFocusRemainingSeconds: Int = 0,
+    val pausedFocusTotalSeconds: Int = 0,
+    val pausedStrictFocus: Boolean = false,
+    val elapsedFocusSeconds: Int = 0,
+    val lastTriggeredBreakMarkSeconds: Int = -1,
+    val deepCycleCount: Int = 0,
+    val selectedActivity: String = "Study / Exam Prep"
 ) {
     val progress: Float
         get() = if (totalSeconds > 0) remainingSeconds.toFloat() / totalSeconds.toFloat() else 0f
@@ -78,6 +93,7 @@ class FocusTimerService : Service() {
         const val COMPLETE_CHANNEL_ID = "focus_complete_clean_v4"
         const val NOTIFICATION_ID = 1001
         const val COMPLETE_NOTIFICATION_ID = 1002
+        const val MID_BREAK_NOTIFICATION_ID = 1003
 
         const val ACTION_START = "com.simats.focusflow.action.START"
         const val ACTION_PAUSE = "com.simats.focusflow.action.PAUSE"
@@ -89,6 +105,14 @@ class FocusTimerService : Service() {
         const val ACTION_SET_DURATIONS = "com.simats.focusflow.action.SET_DURATIONS"
         const val ACTION_SET_STRICT_FOCUS = "com.simats.focusflow.action.SET_STRICT_FOCUS"
         const val ACTION_STOP_SERVICE = "com.simats.focusflow.action.STOP_SERVICE"
+        const val ACTION_REQUEST_SMART_BREAK = "com.simats.focusflow.action.REQUEST_SMART_BREAK"
+        const val ACTION_START_MID_BREAK = "com.simats.focusflow.action.START_MID_BREAK"
+        const val ACTION_SKIP_MID_BREAK = "com.simats.focusflow.action.SKIP_MID_BREAK"
+        const val ACTION_SET_SMART_MID_BREAKS = "com.simats.focusflow.action.SET_SMART_MID_BREAKS"
+        const val ACTION_SET_ACTIVITY = "com.simats.focusflow.action.SET_ACTIVITY"
+
+        const val EXTRA_SMART_MID_BREAKS = "extra_smart_mid_breaks"
+        const val EXTRA_ACTIVITY = "extra_activity"
 
         const val EXTRA_USER_ID = "extra_user_id"
         const val EXTRA_MODE = "extra_mode"
@@ -199,6 +223,45 @@ class FocusTimerService : Service() {
             startServiceCompat(context, intent)
         }
 
+        fun requestSmartBreak(context: Context) {
+            val intent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_REQUEST_SMART_BREAK
+            }
+            startServiceCompat(context, intent)
+        }
+
+        fun startMidSessionBreak(context: Context) {
+            val intent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_START_MID_BREAK
+            }
+            startServiceCompat(context, intent)
+        }
+
+        fun skipMidSessionBreak(context: Context) {
+            val intent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_SKIP_MID_BREAK
+            }
+            startServiceCompat(context, intent)
+        }
+
+        fun setSmartMidBreaksEnabled(context: Context, enabled: Boolean) {
+            val intent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_SET_SMART_MID_BREAKS
+                putExtra(EXTRA_SMART_MID_BREAKS, enabled)
+            }
+            startServiceCompat(context, intent)
+        }
+
+        fun setSelectedActivity(context: Context, activity: String) {
+            val clean = activity.trim().ifBlank { "Study / Exam Prep" }
+            _timerStateFlow.update { it.copy(selectedActivity = clean) }
+            val intent = Intent(context, FocusTimerService::class.java).apply {
+                action = ACTION_SET_ACTIVITY
+                putExtra(EXTRA_ACTIVITY, clean)
+            }
+            startServiceCompat(context, intent)
+        }
+
         private fun startServiceCompat(context: Context, intent: Intent) {
             try {
                 if (intent.action == ACTION_START || intent.action == ACTION_RESUME) {
@@ -234,9 +297,14 @@ class FocusTimerService : Service() {
         createNotificationChannels()
         serviceScope.launch(Dispatchers.IO) {
             try {
-                val session = SessionManager.getInstance(applicationContext).userSessionFlow.first()
-                if (session.userId != null && session.userId > 0) {
-                    _timerStateFlow.update { it.copy(activeUserId = session.userId) }
+                val manager = SessionManager.getInstance(applicationContext)
+                val session = manager.userSessionFlow.first()
+                val smartEnabled = manager.smartMidBreaksEnabledFlow.first()
+                _timerStateFlow.update { current ->
+                    current.copy(
+                        activeUserId = if (session.userId != null && session.userId > 0) session.userId else current.activeUserId,
+                        smartMidBreaksEnabled = smartEnabled
+                    )
                 }
             } catch (e: Exception) {
             }
@@ -277,6 +345,24 @@ class FocusTimerService : Service() {
                 _timerStateFlow.update { it.copy(isStrictFocus = enabled) }
             }
             ACTION_STOP_SERVICE -> handleStopService()
+            ACTION_REQUEST_SMART_BREAK -> handleRequestSmartBreak()
+            ACTION_START_MID_BREAK -> handleStartMidSessionBreak()
+            ACTION_SKIP_MID_BREAK -> handleSkipMidSessionBreak()
+            ACTION_SET_SMART_MID_BREAKS -> {
+                val enabled = intent.getBooleanExtra(EXTRA_SMART_MID_BREAKS, true)
+                _timerStateFlow.update {
+                    it.copy(
+                        smartMidBreaksEnabled = enabled,
+                        smartBreakPromptVisible = if (!enabled) false else it.smartBreakPromptVisible
+                    )
+                }
+            }
+            ACTION_SET_ACTIVITY -> {
+                val act = intent.getStringExtra(EXTRA_ACTIVITY)?.trim()
+                if (!act.isNullOrBlank()) {
+                    _timerStateFlow.update { it.copy(selectedActivity = act) }
+                }
+            }
         }
 
         return START_STICKY
@@ -284,6 +370,10 @@ class FocusTimerService : Service() {
 
     private fun handleStart() {
         var state = _timerStateFlow.value
+        val isFreshStart = !state.isPaused || state.remainingSeconds <= 0 || state.remainingSeconds == state.totalSeconds
+        if (isFreshStart) {
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+        }
         if (state.remainingSeconds <= 0) {
             val secs = state.getDurationMinutes() * 60
             _timerStateFlow.update { it.copy(totalSeconds = secs, remainingSeconds = secs) }
@@ -297,6 +387,10 @@ class FocusTimerService : Service() {
                 isPaused = false,
                 isBreak = state.currentMode != TimerMode.FOCUS,
                 targetEndTimeMillis = targetEnd,
+                elapsedFocusSeconds = if (isFreshStart) 0 else it.elapsedFocusSeconds,
+                lastTriggeredBreakMarkSeconds = if (isFreshStart) -1 else it.lastTriggeredBreakMarkSeconds,
+                deepCycleCount = if (isFreshStart) 0 else it.deepCycleCount,
+                smartBreakPromptVisible = if (isFreshStart) false else it.smartBreakPromptVisible,
                 toastMessage = null
             )
         }
@@ -350,13 +444,7 @@ class FocusTimerService : Service() {
             val startTime = sdf.format(cal.time)
             val sessionUuid = java.util.UUID.randomUUID().toString()
 
-            val isDisqualified = com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation
-            val sessionStatus = if (isDisqualified) "incomplete" else "completed"
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
-
-            if (!isDisqualified) {
-                com.simats.focusflow.data.session.FocusStatsStore.recordCleanFocusSession(applicationContext)
-            }
 
             serviceScope.launch {
                 repository.logSession(
@@ -366,15 +454,10 @@ class FocusTimerService : Service() {
                     durationSeconds = elapsedSeconds,
                     startTime = startTime,
                     endTime = endTime,
-                    tag = "Focus Sprint",
-                    status = sessionStatus,
+                    tag = current.selectedActivity.ifBlank { "Focus Sprint" },
+                    status = "incomplete",
                     sessionUuid = sessionUuid
                 )
-                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
-                val serverRes = com.simats.focusflow.data.repository.StreakRepository.getInstance().getStreaks(current.activeUserId)
-                serverRes.getOrNull()?.let { serverData ->
-                    com.simats.focusflow.data.session.FocusStatsStore.reconcileFromServer(applicationContext, serverData)
-                }
             }
         }
 
@@ -385,6 +468,15 @@ class FocusTimerService : Service() {
                 isPaused = false,
                 isBreak = false,
                 isStrictFocus = false,
+                isMidSessionBreakActive = false,
+                pausedFocusRemainingSeconds = 0,
+                pausedFocusTotalSeconds = 0,
+                pausedStrictFocus = false,
+                smartBreakPromptVisible = false,
+                smartBreakSuggestion = null,
+                elapsedFocusSeconds = 0,
+                lastTriggeredBreakMarkSeconds = -1,
+                deepCycleCount = 0,
                 totalSeconds = secs,
                 remainingSeconds = secs,
                 targetEndTimeMillis = 0L,
@@ -397,6 +489,31 @@ class FocusTimerService : Service() {
     private fun handleSkip() {
         tickerJob?.cancel()
         val current = _timerStateFlow.value
+        if (current.isMidSessionBreakActive) {
+            val resumeSecs = if (current.pausedFocusRemainingSeconds > 0) current.pausedFocusRemainingSeconds else current.focusMinutes * 60
+            val resumeTotal = if (current.pausedFocusTotalSeconds > 0) current.pausedFocusTotalSeconds else current.focusMinutes * 60
+            val targetEnd = SystemClock.elapsedRealtime() + (resumeSecs * 1000L)
+            _timerStateFlow.update {
+                it.copy(
+                    currentMode = TimerMode.FOCUS,
+                    isBreak = false,
+                    isRunning = true,
+                    isPaused = false,
+                    isStrictFocus = current.isStrictFocus || current.pausedStrictFocus,
+                    isMidSessionBreakActive = false,
+                    pausedStrictFocus = false,
+                    totalSeconds = resumeTotal,
+                    remainingSeconds = resumeSecs,
+                    pausedFocusRemainingSeconds = 0,
+                    pausedFocusTotalSeconds = 0,
+                    targetEndTimeMillis = targetEnd,
+                    toastMessage = "Micro-break ended. Focus resumed."
+                )
+            }
+            startTickerLoop()
+            updateOngoingNotification()
+            return
+        }
         val isCurrentBreak = current.currentMode != TimerMode.FOCUS
         val nextMode = if (isCurrentBreak) {
             TimerMode.FOCUS
@@ -411,6 +528,15 @@ class FocusTimerService : Service() {
                 isRunning = false,
                 isPaused = false,
                 isStrictFocus = false,
+                isMidSessionBreakActive = false,
+                pausedFocusRemainingSeconds = 0,
+                pausedFocusTotalSeconds = 0,
+                pausedStrictFocus = false,
+                smartBreakPromptVisible = false,
+                smartBreakSuggestion = null,
+                elapsedFocusSeconds = 0,
+                lastTriggeredBreakMarkSeconds = -1,
+                deepCycleCount = 0,
                 totalSeconds = nextSecs,
                 remainingSeconds = nextSecs,
                 targetEndTimeMillis = 0L,
@@ -430,6 +556,15 @@ class FocusTimerService : Service() {
                 isRunning = false,
                 isPaused = false,
                 isStrictFocus = false,
+                isMidSessionBreakActive = false,
+                pausedFocusRemainingSeconds = 0,
+                pausedFocusTotalSeconds = 0,
+                pausedStrictFocus = false,
+                smartBreakPromptVisible = false,
+                smartBreakSuggestion = null,
+                elapsedFocusSeconds = 0,
+                lastTriggeredBreakMarkSeconds = -1,
+                deepCycleCount = 0,
                 totalSeconds = secs,
                 remainingSeconds = secs,
                 targetEndTimeMillis = 0L,
@@ -463,6 +598,15 @@ class FocusTimerService : Service() {
                 isRunning = false,
                 isPaused = false,
                 isBreak = current.currentMode != TimerMode.FOCUS,
+                isMidSessionBreakActive = false,
+                pausedFocusRemainingSeconds = 0,
+                pausedFocusTotalSeconds = 0,
+                pausedStrictFocus = false,
+                smartBreakPromptVisible = false,
+                smartBreakSuggestion = null,
+                elapsedFocusSeconds = 0,
+                lastTriggeredBreakMarkSeconds = -1,
+                deepCycleCount = 0,
                 toastMessage = "Durations saved: $f min focus / $sb min break"
             )
         }
@@ -512,8 +656,28 @@ class FocusTimerService : Service() {
                 _timerStateFlow.update { it.copy(remainingSeconds = remainingSecs) }
                 updateOngoingNotification()
 
-                if (_timerStateFlow.value.currentMode == TimerMode.FOCUS && _timerStateFlow.value.isStrictFocus) {
+                val activeStrictState = _timerStateFlow.value
+                if (activeStrictState.isStrictFocus && (activeStrictState.currentMode == TimerMode.FOCUS || activeStrictState.isMidSessionBreakActive)) {
                     checkStrictFocusForegroundApp()
+                }
+
+                val st = _timerStateFlow.value
+                if (st.currentMode == TimerMode.FOCUS && !st.isMidSessionBreakActive) {
+                    val elapsedSecs = (st.totalSeconds - remainingSecs).coerceAtLeast(0)
+                    if (elapsedSecs != st.elapsedFocusSeconds) {
+                        _timerStateFlow.update { it.copy(elapsedFocusSeconds = elapsedSecs) }
+                    }
+                    if (st.smartMidBreaksEnabled && !st.smartBreakPromptVisible) {
+                        val markToTrigger = SmartBreakManager.nextBreakMarkSeconds(
+                            totalFocusMinutes = st.focusMinutes,
+                            elapsedFocusSeconds = elapsedSecs,
+                            lastTriggeredMarkSeconds = st.lastTriggeredBreakMarkSeconds,
+                            remainingFocusSeconds = remainingSecs
+                        )
+                        if (markToTrigger != null) {
+                            triggerMidSessionBreakSuggestion(markToTrigger)
+                        }
+                    }
                 }
 
                 if (remainingSecs <= 0) {
@@ -528,6 +692,7 @@ class FocusTimerService : Service() {
     private fun checkStrictFocusForegroundApp() {
         val fgPkg = com.simats.focusflow.utils.UsageStatsHelper.getForegroundPackageName(applicationContext) ?: return
         if (com.simats.focusflow.utils.UsageStatsHelper.isBlockedDistractingApp(applicationContext, fgPkg)) {
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
             val appLabel = com.simats.focusflow.utils.UsageStatsHelper.getAppLabel(applicationContext, fgPkg)
             val currentTimestamp = System.currentTimeMillis()
             if (currentTimestamp - lastDistractionLogTime > 15000L) {
@@ -573,6 +738,12 @@ class FocusTimerService : Service() {
                     isPaused = false,
                     isBreak = true,
                     isStrictFocus = false,
+                    pausedStrictFocus = false,
+                    smartBreakPromptVisible = false,
+                    smartBreakSuggestion = null,
+                    elapsedFocusSeconds = 0,
+                    lastTriggeredBreakMarkSeconds = -1,
+                    deepCycleCount = 0,
                     completedSessions = newCompletedCount,
                     currentMode = nextMode,
                     totalSeconds = nextSecs,
@@ -584,6 +755,17 @@ class FocusTimerService : Service() {
             startTickerLoop()
             updateOngoingNotification()
 
+            val rawViolation = com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation
+            android.util.Log.d("FLOW_SCORE", "onTimerFinished pre-check: hasSessionViolation=$rawViolation, isStrictFocus=${current.isStrictFocus}, duration=$sessionDuration")
+            val isDisqualified = current.isStrictFocus && rawViolation
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+            val sessionStatus = if (isDisqualified) "abandoned" else "completed"
+            android.util.Log.d("FLOW_SCORE", "onTimerFinished post-check: isDisqualified=$isDisqualified, status=$sessionStatus")
+
+            if (!isDisqualified) {
+                com.simats.focusflow.data.session.FocusStatsStore.recordCleanFocusSession(applicationContext)
+            }
+
             val sessionUuid = java.util.UUID.randomUUID().toString()
             serviceScope.launch {
                 repository.logSession(
@@ -593,11 +775,44 @@ class FocusTimerService : Service() {
                     durationSeconds = sessionDuration * 60,
                     startTime = startTime,
                     endTime = endTime,
-                    tag = "Focus Sprint",
-                    status = "completed",
+                    tag = current.selectedActivity.ifBlank { "Focus Sprint" },
+                    status = sessionStatus,
                     sessionUuid = sessionUuid
                 )
+                com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
+                val serverRes = com.simats.focusflow.data.repository.StreakRepository.getInstance().getStreaks(current.activeUserId)
+                serverRes.getOrNull()?.let { serverData ->
+                    android.util.Log.d("FLOW_SCORE", "API response: consistencyScore=${serverData.consistencyScore}, currentStreak=${serverData.currentStreak}")
+                    com.simats.focusflow.data.session.FocusStatsStore.reconcileFromServer(applicationContext, serverData)
+                }
             }
+        } else if (current.isMidSessionBreakActive) {
+            val resumeSecs = if (current.pausedFocusRemainingSeconds > 0) current.pausedFocusRemainingSeconds else current.focusMinutes * 60
+            val resumeTotal = if (current.pausedFocusTotalSeconds > 0) current.pausedFocusTotalSeconds else current.focusMinutes * 60
+            val targetEnd = SystemClock.elapsedRealtime() + (resumeSecs * 1000L)
+            _timerStateFlow.update {
+                it.copy(
+                    isRunning = true,
+                    isPaused = false,
+                    isBreak = false,
+                    isStrictFocus = current.isStrictFocus || current.pausedStrictFocus,
+                    pausedStrictFocus = false,
+                    isMidSessionBreakActive = false,
+                    currentMode = TimerMode.FOCUS,
+                    totalSeconds = resumeTotal,
+                    remainingSeconds = resumeSecs,
+                    pausedFocusRemainingSeconds = 0,
+                    pausedFocusTotalSeconds = 0,
+                    targetEndTimeMillis = targetEnd,
+                    toastMessage = "Break over! Back to Flow."
+                )
+            }
+            fireHighPriorityBreakNotification(
+                title = "Break over! Back to Flow",
+                body = "Your mid-session break finished. Resuming your focus timer cleanly."
+            )
+            startTickerLoop()
+            updateOngoingNotification()
         } else {
             val nextSecs = current.focusMinutes * 60
             _timerStateFlow.update {
@@ -665,6 +880,113 @@ class FocusTimerService : Service() {
             manager.createNotificationChannel(runningChannel)
             manager.createNotificationChannel(completeChannel)
         }
+    }
+
+    private fun handleRequestSmartBreak() {
+        val st = _timerStateFlow.value
+        if (st.currentMode != TimerMode.FOCUS || st.isMidSessionBreakActive) return
+        val elapsedSecs = (st.totalSeconds - st.remainingSeconds).coerceAtLeast(0)
+        val markSecs = if (elapsedSecs >= SmartBreakManager.SECOND_MARK_SECONDS) {
+            elapsedSecs
+        } else {
+            SmartBreakManager.FIRST_MARK_SECONDS
+        }
+        triggerMidSessionBreakSuggestion(markSecs)
+    }
+
+    private fun triggerMidSessionBreakSuggestion(markSeconds: Int) {
+        val current = _timerStateFlow.value
+        val nextCycle = if (markSeconds >= SmartBreakManager.SECOND_MARK_SECONDS) {
+            current.deepCycleCount + 1
+        } else {
+            current.deepCycleCount
+        }
+        val prompt = SmartBreakManager.buildPromptForMark(
+            markSeconds = markSeconds,
+            cycleIndex = (nextCycle - 1).coerceAtLeast(0)
+        )
+        _timerStateFlow.update {
+            it.copy(
+                smartBreakPromptVisible = true,
+                smartBreakCategory = prompt.category,
+                smartBreakTitle = prompt.title,
+                smartBreakSuggestion = prompt.message,
+                smartBreakReason = prompt.reason,
+                smartBreakDurationMinutes = prompt.durationMinutes,
+                lastTriggeredBreakMarkSeconds = markSeconds,
+                deepCycleCount = nextCycle
+            )
+        }
+        fireHighPriorityBreakNotification(
+            title = "${prompt.title} (${prompt.durationMinutes}m)",
+            body = prompt.message
+        )
+    }
+
+    private fun handleStartMidSessionBreak() {
+        val st = _timerStateFlow.value
+        if (st.isMidSessionBreakActive) return
+        val breakMinutes = SmartBreakManager.MICRO_BREAK_MINUTES
+        val breakSecs = breakMinutes * 60
+        val targetEnd = SystemClock.elapsedRealtime() + (breakSecs * 1000L)
+        _timerStateFlow.update {
+            it.copy(
+                isRunning = true,
+                isPaused = false,
+                isBreak = true,
+                isStrictFocus = st.isStrictFocus,
+                pausedStrictFocus = st.isStrictFocus,
+                isMidSessionBreakActive = true,
+                smartBreakPromptVisible = false,
+                pausedFocusRemainingSeconds = st.remainingSeconds,
+                pausedFocusTotalSeconds = st.totalSeconds,
+                currentMode = TimerMode.SHORT_BREAK,
+                totalSeconds = breakSecs,
+                remainingSeconds = breakSecs,
+                targetEndTimeMillis = targetEnd,
+                toastMessage = "Micro-break started (${breakMinutes}m)"
+            )
+        }
+        startForegroundWithNotification()
+        startTickerLoop()
+    }
+
+    private fun handleSkipMidSessionBreak() {
+        _timerStateFlow.update {
+            it.copy(
+                smartBreakPromptVisible = false,
+                smartBreakSuggestion = null
+            )
+        }
+    }
+
+    private fun fireHighPriorityBreakNotification(title: String, body: String) {
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("navigate_to", "focus_timer")
+                putExtra("route", "timer")
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                4,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(this, COMPLETE_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setSmallIcon(R.drawable.ic_notification_flow)
+                .setColor(0xFF8B5CF6.toInt())
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .build()
+            val manager = getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.notify(MID_BREAK_NOTIFICATION_ID, notification)
+        } catch (_: Exception) {}
     }
 
     private fun startForegroundWithNotification() {

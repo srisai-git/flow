@@ -49,6 +49,12 @@ class FocusFlowApplication : Application(), ImageLoaderFactory {
         } catch (e: Exception) {
             Log.e("FocusFlowApplication", "NotificationHelper initialization failed: ${e.message}")
         }
+
+        try {
+            com.simats.focusflow.data.session.FocusStatsStore.init(this)
+        } catch (e: Exception) {
+            Log.e("FocusFlowApplication", "FocusStatsStore initialization failed: ${e.message}")
+        }
     }
 }
 

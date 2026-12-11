@@ -46,10 +46,13 @@ class ProductivityRepository(
         private var cachedDashboardTime = 0L
         @Volatile
         private var cachedDashboardUserId = -1
+        @Volatile
+        private var cachedDashboardDate = ""
 
         fun invalidateDashboardCache() {
             cachedDashboardTime = 0L
             cachedDashboardData = null
+            cachedDashboardDate = ""
         }
 
         fun clearUserCache() {
@@ -171,18 +174,21 @@ class ProductivityRepository(
         }
     }
 
+    @android.annotation.SuppressLint("NewApi")
     suspend fun getDashboard(userId: Int): Result<DashboardData> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (cachedDashboardUserId == userId && now - cachedDashboardTime < 4000L && cachedDashboardData != null) {
+        val clientDate = java.time.LocalDate.now().toString()
+        if (cachedDashboardUserId == userId && cachedDashboardDate == clientDate && now - cachedDashboardTime < 4000L && cachedDashboardData != null) {
             return@withContext Result.success(cachedDashboardData!!)
         }
         try {
-            val response = apiService.getDashboard(userId)
+            val response = apiService.getDashboard(userId, clientDate)
             if (response.isSuccessful && response.body()?.status == true) {
                 val data = response.body()?.data ?: DashboardData()
                 cachedDashboardData = data
                 cachedDashboardTime = now
                 cachedDashboardUserId = userId
+                cachedDashboardDate = clientDate
                 Result.success(data)
             } else {
                 Result.success(DashboardData())

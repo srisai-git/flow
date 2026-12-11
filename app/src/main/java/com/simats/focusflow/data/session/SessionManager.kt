@@ -60,6 +60,7 @@ class SessionManager private constructor(
         val KEY_STRICT_MODE_DEFAULT = booleanPreferencesKey("key_strict_mode_default")
         val KEY_SHORT_BREAK_DURATION = intPreferencesKey("key_short_break_duration")
         val KEY_LONG_BREAK_DURATION = intPreferencesKey("key_long_break_duration")
+        val KEY_SMART_MID_BREAKS_ENABLED = booleanPreferencesKey("key_smart_mid_breaks_enabled")
 
         fun keyAvatarForUser(userId: Int) = stringPreferencesKey("key_avatar_for_user_$userId")
 
@@ -327,6 +328,18 @@ class SessionManager private constructor(
         .map { preferences ->
             preferences[KEY_LONG_BREAK_DURATION] ?: 15
         }
+
+    val smartMidBreaksEnabledFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { preferences ->
+            preferences[KEY_SMART_MID_BREAKS_ENABLED] ?: true
+        }
+
+    suspend fun setSmartMidBreaksEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[KEY_SMART_MID_BREAKS_ENABLED] = enabled
+        }
+    }
 
     suspend fun saveBreakPreferences(shortBreak: Int, longBreak: Int) {
         dataStore.edit { preferences ->

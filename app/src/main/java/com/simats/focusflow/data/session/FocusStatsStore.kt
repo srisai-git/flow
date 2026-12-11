@@ -1,14 +1,13 @@
 package com.simats.focusflow.data.session
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.simats.focusflow.data.models.StreakData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 data class FocusStats(
@@ -29,37 +28,49 @@ object FocusStatsStore {
     private const val KEY_LONGEST_STREAK = "longest_streak"
     private const val KEY_FIRST_DATE = "first_focus_date"
     private const val KEY_LAST_DATE = "last_focus_date"
+    private const val KEY_CONSISTENCY_SCORE = "consistency_score"
 
     private val _statsFlow = MutableStateFlow(FocusStats())
     val statsFlow: StateFlow<FocusStats> = _statsFlow.asStateFlow()
 
-    private fun todayString(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-
-    private fun yesterdayString(): String {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -1)
-        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    fun init(context: Context): FocusStats {
+        return recalculateForToday(context.applicationContext)
     }
 
-    private fun daysBetween(startStr: String?, endStr: String): Int {
-        if (startStr.isNullOrBlank()) return 0
+    @Synchronized
+    fun clear(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().apply()
+        _statsFlow.value = FocusStats()
+    }
+
+    @SuppressLint("NewApi")
+    private fun todayDate(): LocalDate = LocalDate.now()
+
+    @SuppressLint("NewApi")
+    private fun todayString(): String = todayDate().toString()
+
+    @SuppressLint("NewApi")
+    private fun yesterdayString(): String = todayDate().minusDays(1).toString()
+
+    @SuppressLint("NewApi")
+    private fun daysBetween(startStr: String?, today: LocalDate): Long {
+        if (startStr.isNullOrBlank()) return 0L
         return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val s = sdf.parse(startStr) ?: return 0
-            val e = sdf.parse(endStr) ?: return 0
-            ((e.time - s.time) / (1000L * 60 * 60 * 24)).toInt()
+            ChronoUnit.DAYS.between(LocalDate.parse(startStr), today)
         } catch (_: Exception) {
-            0
+            0L
         }
     }
 
-    private fun computeConsistency(activeDays: Int, firstDate: String?, todayStr: String): Int {
+    @SuppressLint("NewApi")
+    private fun computeConsistency(activeDays: Int, firstDate: String?, today: LocalDate): Int {
         if (activeDays <= 0 || firstDate.isNullOrBlank()) return 0
-        val totalDays = maxOf(1, daysBetween(firstDate, todayStr) + 1)
-        return ((activeDays.toFloat() / totalDays.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+        val totalDays = maxOf(1L, daysBetween(firstDate, today) + 1L)
+        return minOf(100, ((activeDays.toFloat() / totalDays.toFloat()) * 100f).roundToInt()).coerceIn(0, 100)
     }
 
+    @SuppressLint("NewApi")
     @Synchronized
     fun recalculateForToday(context: Context): FocusStats {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -67,11 +78,11 @@ object FocusStatsStore {
         val activeDays = prefs.getInt(KEY_ACTIVE_DAYS, 0)
         var currentStreak = prefs.getInt(KEY_CURRENT_STREAK, 0)
         val longestStreak = prefs.getInt(KEY_LONGEST_STREAK, 0)
-        val firstDate = prefs.getString(KEY_FIRST_DATE, null)
+        var firstDate = prefs.getString(KEY_FIRST_DATE, null)
         val lastDate = prefs.getString(KEY_LAST_DATE, null)
 
-        val todayStr = todayString()
-        val yesterdayStr = yesterdayString()
+        val today = todayDate()
+        val todayStr = today.toString()
 
         if (totalSessions <= 0 || activeDays <= 0 || firstDate.isNullOrBlank()) {
             val zeroStats = FocusStats()
@@ -79,12 +90,22 @@ object FocusStatsStore {
             return zeroStats
         }
 
-        if (lastDate != todayStr && lastDate != yesterdayStr) {
+        if (activeDays == 1 && lastDate == todayStr && firstDate != todayStr) {
+            firstDate = todayStr
+            prefs.edit().putString(KEY_FIRST_DATE, todayStr).apply()
+        }
+
+        if (lastDate.isNullOrBlank() || daysBetween(lastDate, today) > 1L) {
             currentStreak = 0
             prefs.edit().putInt(KEY_CURRENT_STREAK, 0).apply()
         }
 
-        val consistency = computeConsistency(activeDays, firstDate, todayStr)
+        val consistency = computeConsistency(activeDays, firstDate, today)
+        prefs.edit()
+            .putInt(KEY_CONSISTENCY_SCORE, consistency)
+            .putInt(KEY_CURRENT_STREAK, currentStreak)
+            .apply()
+
         val stats = FocusStats(
             consistencyScore = consistency,
             currentStreak = currentStreak,
@@ -98,10 +119,12 @@ object FocusStatsStore {
         return stats
     }
 
+    @SuppressLint("NewApi")
     @Synchronized
     fun recordCleanFocusSession(context: Context): FocusStats {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val todayStr = todayString()
+        val today = todayDate()
+        val todayStr = today.toString()
         val yesterdayStr = yesterdayString()
 
         var totalSessions = prefs.getInt(KEY_TOTAL_SESSIONS, 0)
@@ -111,7 +134,7 @@ object FocusStatsStore {
         var firstDate = prefs.getString(KEY_FIRST_DATE, null)
         var lastDate = prefs.getString(KEY_LAST_DATE, null)
 
-        if (firstDate.isNullOrBlank()) {
+        if (firstDate.isNullOrBlank() || activeDays == 0) {
             firstDate = todayStr
         }
 
@@ -122,14 +145,20 @@ object FocusStatsStore {
             lastDate = todayStr
         }
 
+        if (activeDays == 1 && lastDate == todayStr) {
+            firstDate = todayStr
+        }
+
         totalSessions += 1
-        val consistency = computeConsistency(activeDays, firstDate, todayStr)
+        val consistency = computeConsistency(activeDays, firstDate, today)
+        android.util.Log.d("FLOW_SCORE", "Saved to SharedPreferences: consistency_score=$consistency, totalSessions=$totalSessions, currentStreak=$currentStreak")
 
         prefs.edit()
             .putInt(KEY_TOTAL_SESSIONS, totalSessions)
             .putInt(KEY_ACTIVE_DAYS, activeDays)
             .putInt(KEY_CURRENT_STREAK, currentStreak)
             .putInt(KEY_LONGEST_STREAK, longestStreak)
+            .putInt(KEY_CONSISTENCY_SCORE, consistency)
             .putString(KEY_FIRST_DATE, firstDate)
             .putString(KEY_LAST_DATE, lastDate)
             .apply()
@@ -147,30 +176,69 @@ object FocusStatsStore {
         return updated
     }
 
+    @SuppressLint("NewApi")
     @Synchronized
     fun reconcileFromServer(context: Context, server: StreakData) {
         val local = recalculateForToday(context)
-        if (server.totalSessionsCompleted <= 0 && local.totalSessions > 0) {
+        val hasServerProgress = server.totalSessionsCompleted > 0 ||
+            server.activeFocusDays > 0 ||
+            server.currentStreak > 0 ||
+            server.longestStreak > 0 ||
+            server.consistencyScore > 0
+        if (!hasServerProgress) {
             return
         }
-        if (server.totalSessionsCompleted > local.totalSessions) {
+
+        val today = todayDate()
+        val todayStr = today.toString()
+        val mergedSessions = maxOf(local.totalSessions, server.totalSessionsCompleted)
+        val mergedActiveDays = maxOf(local.activeFocusDays, server.activeFocusDays)
+        val mergedCurrentStreak = maxOf(local.currentStreak, server.currentStreak)
+        val mergedLongestStreak = maxOf(local.longestStreak, server.longestStreak, mergedCurrentStreak)
+        val cleanFirstDate = when {
+            !local.firstFocusDate.isNullOrBlank() && !server.firstFocusDate.isNullOrBlank() ->
+                minOf(local.firstFocusDate, server.firstFocusDate)
+            !local.firstFocusDate.isNullOrBlank() -> local.firstFocusDate
+            !server.firstFocusDate.isNullOrBlank() -> server.firstFocusDate
+            else -> if (mergedActiveDays <= 1 && server.lastActiveDate == todayStr) todayStr else todayStr
+        }
+        val cleanLastDate = when {
+            !local.lastFocusDate.isNullOrBlank() && !server.lastActiveDate.isNullOrBlank() ->
+                maxOf(local.lastFocusDate, server.lastActiveDate)
+            !local.lastFocusDate.isNullOrBlank() -> local.lastFocusDate
+            else -> server.lastActiveDate ?: todayStr
+        }
+        val effectiveCurrentStreak = if (daysBetween(cleanLastDate, today) > 1L) 0 else mergedCurrentStreak
+        val recomputedScore = computeConsistency(mergedActiveDays, cleanFirstDate, today)
+        val mergedScore = if (recomputedScore > 0) recomputedScore else maxOf(local.consistencyScore, server.consistencyScore)
+
+        val changed = mergedSessions != local.totalSessions ||
+            mergedActiveDays != local.activeFocusDays ||
+            effectiveCurrentStreak != local.currentStreak ||
+            mergedLongestStreak != local.longestStreak ||
+            mergedScore != local.consistencyScore ||
+            cleanFirstDate != local.firstFocusDate ||
+            cleanLastDate != local.lastFocusDate
+
+        if (changed) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
-                .putInt(KEY_TOTAL_SESSIONS, server.totalSessionsCompleted)
-                .putInt(KEY_ACTIVE_DAYS, server.activeFocusDays)
-                .putInt(KEY_CURRENT_STREAK, server.currentStreak)
-                .putInt(KEY_LONGEST_STREAK, maxOf(server.longestStreak, local.longestStreak))
-                .putString(KEY_FIRST_DATE, server.firstFocusDate)
-                .putString(KEY_LAST_DATE, server.lastActiveDate)
+                .putInt(KEY_TOTAL_SESSIONS, mergedSessions)
+                .putInt(KEY_ACTIVE_DAYS, mergedActiveDays)
+                .putInt(KEY_CURRENT_STREAK, effectiveCurrentStreak)
+                .putInt(KEY_LONGEST_STREAK, mergedLongestStreak)
+                .putInt(KEY_CONSISTENCY_SCORE, mergedScore)
+                .putString(KEY_FIRST_DATE, cleanFirstDate)
+                .putString(KEY_LAST_DATE, cleanLastDate)
                 .apply()
             _statsFlow.value = FocusStats(
-                consistencyScore = server.consistencyScore,
-                currentStreak = server.currentStreak,
-                longestStreak = maxOf(server.longestStreak, local.longestStreak),
-                totalSessions = server.totalSessionsCompleted,
-                activeFocusDays = server.activeFocusDays,
-                firstFocusDate = server.firstFocusDate,
-                lastFocusDate = server.lastActiveDate
+                consistencyScore = mergedScore,
+                currentStreak = effectiveCurrentStreak,
+                longestStreak = mergedLongestStreak,
+                totalSessions = mergedSessions,
+                activeFocusDays = mergedActiveDays,
+                firstFocusDate = cleanFirstDate,
+                lastFocusDate = cleanLastDate
             )
         }
     }

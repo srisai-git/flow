@@ -132,8 +132,18 @@ class MainActivity : ComponentActivity() {
 
     private var resolvedDestination: String? = null
 
+    override fun onResume() {
+        super.onResume()
+        try {
+            com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(applicationContext)
+        } catch (_: Exception) {}
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            com.simats.focusflow.data.session.FocusStatsStore.recalculateForToday(applicationContext)
+        } catch (_: Exception) {}
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -618,6 +628,7 @@ class MainActivity : ComponentActivity() {
                                             com.simats.focusflow.service.FocusTimerService.resetService(applicationContext)
                                             com.simats.focusflow.utils.UsageStatsHelper.clearCache()
                                             com.simats.focusflow.data.repository.ProductivityRepository.clearUserCache()
+                                            com.simats.focusflow.data.session.FocusStatsStore.clear(applicationContext)
                                         } catch (_: Exception) {}
                                         sessionManager.clearSession()
                                         navController.navigate("login") {

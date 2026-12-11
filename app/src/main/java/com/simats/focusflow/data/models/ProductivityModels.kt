@@ -290,6 +290,9 @@ data class FocusSessionRecord(
     @SerializedName("session_type")
     val sessionType: String = "pomodoro",
 
+    @SerializedName("tag")
+    val tag: String = "",
+
     @SerializedName("status")
     val status: String = "completed",
 

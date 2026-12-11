@@ -45,20 +45,13 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
         }
 
         val timerState = FocusTimerService.timerStateFlow.value
-        if (!timerState.isRunning || timerState.currentMode != TimerMode.FOCUS || !timerState.isStrictFocus) {
+        val inProtectedSession = timerState.currentMode == TimerMode.FOCUS || timerState.isMidSessionBreakActive
+        if (!timerState.isRunning || !inProtectedSession || !timerState.isStrictFocus) {
             return
         }
 
         val blockedAppsManager = BlockedAppsManager.getInstance(applicationContext)
         val eventPkg = event.packageName?.toString()
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            !eventPkg.isNullOrBlank() &&
-            eventPkg != applicationContext.packageName &&
-            eventPkg != "com.android.systemui" &&
-            !eventPkg.contains("inputmethod", ignoreCase = true)
-        ) {
-            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
-        }
         val rootPkg = try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
 
         val targetPkg = when {
@@ -68,6 +61,7 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
         }
 
         if (targetPkg != null) {
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
             performGlobalAction(GLOBAL_ACTION_HOME)
 
             handler.postDelayed({

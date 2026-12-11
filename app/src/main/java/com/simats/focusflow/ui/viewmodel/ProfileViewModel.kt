@@ -82,6 +82,9 @@ class ProfileViewModel(
             } catch (_: Exception) { 0 }
 
             val streakData = StreakRepository.getInstance().getStreaks(currentUserId).getOrNull()
+            if (streakData != null) {
+                com.simats.focusflow.data.session.FocusStatsStore.reconcileFromServer(ctx, streakData)
+            }
             val effectiveStreak = streakData?.currentStreak ?: 0
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
@@ -247,6 +250,11 @@ class ProfileViewModel(
                         val effectiveMinutes = maxOf(data.totalFocusMinutes, localTotalMinutes)
                         val effectiveHours = effectiveMinutes / 60.0f
                         val streakData = StreakRepository.getInstance().getStreaks(currentUserId).getOrNull()
+                        if (streakData != null) {
+                            appContext?.let { ctx ->
+                                com.simats.focusflow.data.session.FocusStatsStore.reconcileFromServer(ctx, streakData)
+                            }
+                        }
                         val effectiveStreak = streakData?.currentStreak ?: data.currentStreak
                         val localTasksCount = appContext?.let { FocusSessionDatabase.getInstance(it).getCompletedTasksCount(currentUserId) } ?: 0
                         val effectiveTasks = maxOf(data.completedTasksCount, localTasksCount)
@@ -309,6 +317,7 @@ class ProfileViewModel(
             appContext?.let { ctx ->
                 try {
                     FocusSessionDatabase.getInstance(ctx).clearUserData(currentUserId)
+                    com.simats.focusflow.data.session.FocusStatsStore.clear(ctx)
                 } catch (_: Exception) {}
             }
             val result = repository.resetStats(currentUserId)

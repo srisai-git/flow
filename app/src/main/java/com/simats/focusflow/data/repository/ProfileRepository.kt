@@ -16,9 +16,11 @@ class ProfileRepository(
     private val apiService: FlowApiService = RetrofitClient.flowApiService
 ) {
 
+    @android.annotation.SuppressLint("NewApi")
     suspend fun getProfile(userId: Int): Result<ProfileData> = withContext(Dispatchers.IO) {
         try {
-            val response = apiService.getProfile(userId)
+            val clientDate = java.time.LocalDate.now().toString()
+            val response = apiService.getProfile(userId, clientDate)
             if (response.isSuccessful && response.body()?.status == true && response.body()?.data != null) {
                 Result.success(response.body()!!.data!!)
             } else {

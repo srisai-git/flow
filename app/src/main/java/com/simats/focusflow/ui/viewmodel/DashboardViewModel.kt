@@ -171,6 +171,11 @@ class DashboardViewModel(
             val localCompletedIds = localTasks.filter { it.isCompleted }.map { it.id }.toSet()
             val pendingLocalPriority = localTasks.filter { !it.isCompleted }
             val streakData = com.simats.focusflow.data.repository.StreakRepository.getInstance().getStreaks(currentUserId).getOrNull()
+            if (streakData != null) {
+                appContext?.let { ctx ->
+                    com.simats.focusflow.data.session.FocusStatsStore.reconcileFromServer(ctx, streakData)
+                }
+            }
 
             withContext(Dispatchers.Main) {
                 result.fold(
