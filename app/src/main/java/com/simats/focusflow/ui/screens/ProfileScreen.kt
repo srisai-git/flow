@@ -351,7 +351,10 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            FocusActivitySection(activityLogs = activityLogs)
+            FocusActivitySection(
+                activityLogs = activityLogs,
+                last7DaysActivity = focusStats.last7DaysActivity
+            )
 
             Spacer(modifier = Modifier.height(28.dp))
 

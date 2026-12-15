@@ -11,11 +11,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
+
+data class DailyFocusStat(
+    val date: LocalDate,
+    val dayLabel: String,
+    val completedMinutes: Int,
+    val isToday: Boolean
+)
 
 data class ActivitySessionLog(
     val sessionUuid: String,
@@ -34,7 +44,8 @@ data class FocusStats(
     val totalSessions: Int = 0,
     val activeFocusDays: Int = 0,
     val firstFocusDate: String? = null,
-    val lastFocusDate: String? = null
+    val lastFocusDate: String? = null,
+    val last7DaysActivity: List<DailyFocusStat> = emptyList()
 )
 
 object FocusStatsStore {
@@ -63,8 +74,31 @@ object FocusStatsStore {
     fun clear(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
-        _statsFlow.value = FocusStats()
         _activityLogsFlow.value = emptyList()
+        _statsFlow.value = FocusStats(last7DaysActivity = computeLast7DaysActivity(emptyList()))
+    }
+
+    @SuppressLint("NewApi")
+    fun computeLast7DaysActivity(logs: List<ActivitySessionLog>): List<DailyFocusStat> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val minutesByDate = mutableMapOf<String, Int>()
+        logs.forEach { log ->
+            if (log.status.equals("completed", ignoreCase = true)) {
+                val localDate = Instant.ofEpochMilli(log.timestampMillis).atZone(zone).toLocalDate()
+                val key = localDate.toString()
+                minutesByDate[key] = (minutesByDate[key] ?: 0) + log.durationMinutes
+            }
+        }
+        return (6 downTo 0).map { offset ->
+            val day = today.minusDays(offset.toLong())
+            DailyFocusStat(
+                date = day,
+                dayLabel = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                completedMinutes = minutesByDate[day.toString()] ?: 0,
+                isToday = offset == 0
+            )
+        }
     }
 
     private fun loadActivityLogs(prefs: SharedPreferences): List<ActivitySessionLog> {
@@ -109,6 +143,9 @@ object FocusStatsStore {
         }
         prefs.edit().putString(KEY_ACTIVITY_LOGS, arr.toString()).apply()
         _activityLogsFlow.value = trimmed
+        _statsFlow.value = _statsFlow.value.copy(
+            last7DaysActivity = computeLast7DaysActivity(trimmed)
+        )
     }
 
     @Synchronized
@@ -224,10 +261,12 @@ object FocusStatsStore {
 
         val today = todayDate()
         val todayStr = today.toString()
-        _activityLogsFlow.value = loadActivityLogs(prefs)
+        val currentLogs = loadActivityLogs(prefs)
+        _activityLogsFlow.value = currentLogs
+        val last7Days = computeLast7DaysActivity(currentLogs)
 
         if (totalSessions <= 0 || activeDays <= 0 || firstDate.isNullOrBlank()) {
-            val zeroStats = FocusStats()
+            val zeroStats = FocusStats(last7DaysActivity = last7Days)
             _statsFlow.value = zeroStats
             return zeroStats
         }
@@ -255,7 +294,8 @@ object FocusStatsStore {
             totalSessions = totalSessions,
             activeFocusDays = activeDays,
             firstFocusDate = firstDate,
-            lastFocusDate = lastDate
+            lastFocusDate = lastDate,
+            last7DaysActivity = last7Days
         )
         _statsFlow.value = stats
         return stats
@@ -267,7 +307,8 @@ object FocusStatsStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val today = todayDate()
         val todayStr = today.toString()
-        _activityLogsFlow.value = loadActivityLogs(prefs)
+        val currentLogs = loadActivityLogs(prefs)
+        _activityLogsFlow.value = currentLogs
         val yesterdayStr = yesterdayString()
 
         var totalSessions = prefs.getInt(KEY_TOTAL_SESSIONS, 0)
@@ -313,7 +354,8 @@ object FocusStatsStore {
             totalSessions = totalSessions,
             activeFocusDays = activeDays,
             firstFocusDate = firstDate,
-            lastFocusDate = lastDate
+            lastFocusDate = lastDate,
+            last7DaysActivity = computeLast7DaysActivity(currentLogs)
         )
         _statsFlow.value = updated
         return updated
@@ -381,7 +423,8 @@ object FocusStatsStore {
                 totalSessions = mergedSessions,
                 activeFocusDays = mergedActiveDays,
                 firstFocusDate = cleanFirstDate,
-                lastFocusDate = cleanLastDate
+                lastFocusDate = cleanLastDate,
+                last7DaysActivity = _activityLogsFlow.value.let { computeLast7DaysActivity(it) }
             )
         }
     }

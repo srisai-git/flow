@@ -29,21 +29,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simats.focusflow.data.session.ActivitySessionLog
+import com.simats.focusflow.data.session.DailyFocusStat
+import com.simats.focusflow.data.session.FocusStatsStore
 import com.simats.focusflow.ui.theme.FocusFlowTheme
 import java.text.SimpleDateFormat
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
-
-private data class DailyFocusBarPoint(
-    val dateKey: String,
-    val dayLabel: String,
-    val minutes: Int,
-    val isToday: Boolean
-)
 
 private fun resolveActivityIcon(activityType: String): ImageVector {
     val lower = activityType.lowercase(Locale.getDefault())
@@ -60,41 +51,22 @@ private fun formatAuditTimestamp(millis: Long): String {
     return SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
 }
 
-@SuppressLint("NewApi")
-private fun buildSevenDayFocusBars(activityLogs: List<ActivitySessionLog>): List<DailyFocusBarPoint> {
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
-    val minutesByDate = mutableMapOf<String, Int>()
-    activityLogs.forEach { log ->
-        if (log.status.equals("completed", ignoreCase = true)) {
-            val localDate = Instant.ofEpochMilli(log.timestampMillis).atZone(zone).toLocalDate()
-            val key = localDate.toString()
-            minutesByDate[key] = (minutesByDate[key] ?: 0) + log.durationMinutes
-        }
-    }
-    return (6 downTo 0).map { offset ->
-        val day = today.minusDays(offset.toLong())
-        val key = day.toString()
-        DailyFocusBarPoint(
-            dateKey = key,
-            dayLabel = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
-            minutes = minutesByDate[key] ?: 0,
-            isToday = offset == 0
-        )
-    }
-}
-
 @Composable
 fun FocusActivitySection(
     activityLogs: List<ActivitySessionLog>,
+    last7DaysActivity: List<DailyFocusStat> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val colors = FocusFlowTheme.colors
     var expanded by remember { mutableStateOf(false) }
 
-    val sevenDayBars = remember(activityLogs) { buildSevenDayFocusBars(activityLogs) }
-    val maxDayMinutes = remember(sevenDayBars) { sevenDayBars.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1 }
-    val totalWeekMinutes = remember(sevenDayBars) { sevenDayBars.sumOf { it.minutes } }
+    val sevenDayBars = remember(last7DaysActivity, activityLogs) {
+        last7DaysActivity.ifEmpty { FocusStatsStore.computeLast7DaysActivity(activityLogs) }
+    }
+    val maxDayMinutes = remember(sevenDayBars) {
+        sevenDayBars.maxOfOrNull { it.completedMinutes }?.coerceAtLeast(1) ?: 1
+    }
+    val totalWeekMinutes = remember(sevenDayBars) { sevenDayBars.sumOf { it.completedMinutes } }
 
     val breakdown = remember(activityLogs) {
         activityLogs
@@ -151,16 +123,16 @@ fun FocusActivitySection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Last 7 Days Focus",
+                        text = "7-Day Daily Focus",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "${totalWeekMinutes}m total",
+                        text = "${totalWeekMinutes}m this week",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF10B981)
+                        color = colors.primary
                     )
                 }
 
@@ -180,15 +152,15 @@ fun FocusActivitySection(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         sevenDayBars.forEach { bar ->
-                            val heightFraction = if (bar.minutes > 0) {
-                                (bar.minutes.toFloat() / maxDayMinutes.toFloat()).coerceIn(0.14f, 1f)
+                            val heightFraction = if (bar.completedMinutes > 0) {
+                                (bar.completedMinutes.toFloat() / maxDayMinutes.toFloat()).coerceIn(0.16f, 1f)
                             } else {
-                                0.06f
+                                0.08f
                             }
                             val barColor = when {
-                                bar.minutes == 0 -> colors.border
-                                bar.isToday -> Color(0xFF10B981)
-                                else -> colors.primary
+                                bar.completedMinutes == 0 -> colors.border.copy(alpha = 0.7f)
+                                bar.isToday -> colors.primary
+                                else -> Color(0xFF10B981).copy(alpha = 0.85f)
                             }
 
                             Column(
@@ -196,10 +168,14 @@ fun FocusActivitySection(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = if (bar.minutes > 0) "${bar.minutes}m" else "-",
+                                    text = "${bar.completedMinutes}m",
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (bar.isToday && bar.minutes > 0) Color(0xFF10B981) else colors.textMuted
+                                    fontWeight = if (bar.completedMinutes > 0) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        bar.isToday && bar.completedMinutes > 0 -> colors.primary
+                                        bar.completedMinutes > 0 -> Color(0xFF10B981)
+                                        else -> colors.textMuted
+                                    }
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Box(
