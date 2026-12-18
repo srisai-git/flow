@@ -34,6 +34,13 @@ import java.util.Locale
 import kotlin.math.max
 
 @Immutable
+data class TreeCelebrationEvent(
+    val id: Long,
+    val durationMinutes: Int,
+    val isDisqualified: Boolean
+)
+
+@Immutable
 data class TimerServiceState(
     val currentMode: TimerMode = TimerMode.FOCUS,
     val isBreak: Boolean = false,
@@ -63,7 +70,8 @@ data class TimerServiceState(
     val elapsedFocusSeconds: Int = 0,
     val lastTriggeredBreakMarkSeconds: Int = -1,
     val deepCycleCount: Int = 0,
-    val selectedActivity: String = "Study / Exam Prep"
+    val selectedActivity: String = "Study / Exam Prep",
+    val lastTreeCelebration: TreeCelebrationEvent? = null
 ) {
     val progress: Float
         get() = if (totalSeconds > 0) remainingSeconds.toFloat() / totalSeconds.toFloat() else 0f
@@ -265,6 +273,10 @@ class FocusTimerService : Service() {
             startServiceCompat(context, intent)
         }
 
+        fun clearTreeCelebration() {
+            _timerStateFlow.update { it.copy(lastTreeCelebration = null) }
+        }
+
         private fun startServiceCompat(context: Context, intent: Intent) {
             try {
                 if (intent.action == ACTION_START || intent.action == ACTION_RESUME) {
@@ -381,6 +393,7 @@ class FocusTimerService : Service() {
         val isFreshStart = !state.isPaused || state.remainingSeconds <= 0 || state.remainingSeconds == state.totalSeconds
         if (isFreshStart) {
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolationFlow.value = false
             com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = ""
         }
         if (state.remainingSeconds <= 0) {
@@ -456,6 +469,7 @@ class FocusTimerService : Service() {
             val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
 
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = false
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolationFlow.value = false
             com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = ""
             com.simats.focusflow.data.session.FocusStatsStore.recordActivitySession(
                 context = applicationContext,
@@ -795,6 +809,7 @@ class FocusTimerService : Service() {
             val sessionUuid = java.util.UUID.randomUUID().toString()
             val activityLabel = current.selectedActivity.ifBlank { "Study / Exam Prep" }
             val clientDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
+            val computedTreeType = com.simats.focusflow.data.session.FocusStatsStore.treeTypeForDuration(sessionDuration)
 
             com.simats.focusflow.data.session.FocusStatsStore.recordActivitySession(
                 context = applicationContext,
@@ -804,11 +819,23 @@ class FocusTimerService : Service() {
                 timestampMillis = now.time,
                 sessionUuid = sessionUuid,
                 platformSource = "Android",
-                statusReason = effectiveReason
+                statusReason = effectiveReason,
+                treeType = computedTreeType,
+                clientDate = clientDate
             )
 
             if (!isDisqualified) {
                 com.simats.focusflow.data.session.FocusStatsStore.recordCleanFocusSession(applicationContext)
+            }
+
+            _timerStateFlow.update {
+                it.copy(
+                    lastTreeCelebration = TreeCelebrationEvent(
+                        id = now.time,
+                        durationMinutes = sessionDuration,
+                        isDisqualified = isDisqualified
+                    )
+                )
             }
 
             serviceScope.launch {
@@ -825,7 +852,8 @@ class FocusTimerService : Service() {
                     statusReason = effectiveReason.ifBlank { null },
                     clientDate = clientDate,
                     status = sessionStatus,
-                    sessionUuid = sessionUuid
+                    sessionUuid = sessionUuid,
+                    treeType = computedTreeType
                 )
                 com.simats.focusflow.data.repository.StreakRepository.invalidateCache()
                 val serverRes = com.simats.focusflow.data.repository.StreakRepository.getInstance().getStreaks(current.activeUserId)

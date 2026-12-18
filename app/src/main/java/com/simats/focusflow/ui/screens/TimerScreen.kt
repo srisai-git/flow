@@ -1,6 +1,7 @@
 package com.simats.focusflow.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import com.simats.focusflow.ui.components.LiveTreeGrowthVisual
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -106,6 +108,7 @@ import kotlin.math.roundToInt
 @Composable
 fun TimerScreen(
     onNavigateBack: () -> Unit = {},
+    onNavigateToGarden: () -> Unit = {},
     viewModel: TimerViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -564,6 +567,21 @@ fun TimerScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            if (state.currentMode == TimerMode.FOCUS) {
+                val hasTreeViolation by com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolationFlow.collectAsState()
+                val elapsedRatio = if (state.totalSeconds > 0) {
+                    (state.totalSeconds - state.remainingSeconds).toFloat() / state.totalSeconds.toFloat()
+                } else 0f
+                LiveTreeGrowthVisual(
+                    progress = elapsedRatio,
+                    isCompleted = state.remainingSeconds == 0 && !hasTreeViolation,
+                    isWithered = hasTreeViolation,
+                    isRunning = state.isRunning,
+                    durationMinutes = state.focusMinutes
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
             TimerCountdownDial(
                 remainingSeconds = state.remainingSeconds,
                 totalSeconds = state.totalSeconds,
@@ -690,6 +708,35 @@ fun TimerScreen(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                onClick = onNavigateToGarden,
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF10B981).copy(alpha = if (colors.isDark) 0.16f else 0.10f),
+                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                modifier = Modifier.bounceClick()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Park,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "View Garden",
+                        fontSize = 12.sp,
+                        color = Color(0xFF10B981),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             if (state.isRunning && !state.isBreak && state.focusMinutes >= SmartBreakManager.MIN_ELIGIBLE_MINUTES && !state.isMidSessionBreakActive && !state.smartBreakPromptVisible) {

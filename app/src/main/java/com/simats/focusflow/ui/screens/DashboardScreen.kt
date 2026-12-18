@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.PlayArrow
@@ -65,6 +66,7 @@ import coil.request.ImageRequest
 import com.simats.focusflow.data.models.HabitItem
 import com.simats.focusflow.data.repository.ProductivityRepository
 import com.simats.focusflow.data.session.FocusStatsStore
+import com.simats.focusflow.ui.components.FlowGardenSection
 import com.simats.focusflow.ui.components.FocusActivitySection
 import com.simats.focusflow.data.models.TaskItem
 import com.simats.focusflow.data.session.SessionManager
@@ -103,6 +105,7 @@ fun DashboardScreen(
     onNavigateToDistraction: () -> Unit = {},
     onNavigateToAiReport: () -> Unit = {},
     onNavigateToProgressConsistency: () -> Unit = {},
+    onNavigateToFlowGarden: () -> Unit = onNavigateToProgressConsistency,
     onNavigateToPomodoro: () -> Unit = onNavigateToTimer,
     viewModel: DashboardViewModel = viewModel()
 ) {
@@ -266,7 +269,7 @@ fun DashboardScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    onClick = { viewModel.setStreakModalOpen(true) },
+                    onClick = onNavigateToFlowGarden,
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF10B981).copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.4f)),
@@ -277,15 +280,14 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = "Consistency Score",
+                            imageVector = Icons.Default.Park,
+                            contentDescription = "Trees Grown",
                             tint = Color(0xFF10B981),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        android.util.Log.d("FLOW_SCORE", "Home UI rendered consistencyScore=${focusStats.consistencyScore}, currentStreak=${focusStats.currentStreak}")
                         Text(
-                            text = if (focusStats.currentStreak > 0) "${focusStats.currentStreak}d • ${focusStats.consistencyScore}%" else "${focusStats.consistencyScore}%",
+                            text = if (focusStats.currentStreak > 0) "${focusStats.currentStreak}d • ${focusStats.treesGrown} Trees" else "${focusStats.treesGrown} Trees",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF10B981)
@@ -822,7 +824,7 @@ fun StreakModalSheetContent(
 ) {
     val colors = FocusFlowTheme.colors
     val liveStats by com.simats.focusflow.data.session.FocusStatsStore.statsFlow.collectAsState()
-    val effectiveConsistency = maxOf(consistencyScore, liveStats.consistencyScore)
+    val effectiveTreesGrown = maxOf(liveStats.treesGrown, totalSessionsCompleted)
     val effectiveCurrentStreak = maxOf(currentStreak, liveStats.currentStreak)
     val effectiveLongestStreak = maxOf(longestStreak, liveStats.longestStreak, effectiveCurrentStreak)
     val effectiveTotalSessions = maxOf(totalSessionsCompleted, liveStats.totalSessions)
@@ -876,13 +878,13 @@ fun StreakModalSheetContent(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "$effectiveConsistency%",
+                                text = "$effectiveTreesGrown Trees",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = "Consistency Score",
+                                text = "Trees Grown",
                                 fontSize = 12.sp,
                                 color = Color(0xFF94A3B8)
                             )
@@ -911,7 +913,7 @@ fun StreakModalSheetContent(
 
                 if (showConsistencyInfo) {
                     Text(
-                        text = "Percentage of days with at least one completed strict focus session since you started.",
+                        text = "Healthy trees grown in your Flow Garden from clean focus sessions.",
                         fontSize = 12.sp,
                         color = Color(0xFF94A3B8),
                         modifier = Modifier

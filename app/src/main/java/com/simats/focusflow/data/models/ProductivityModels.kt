@@ -265,7 +265,10 @@ data class LogSessionRequest(
     val clientDate: String? = null,
 
     @SerializedName("session_uuid")
-    val sessionUuid: String? = null
+    val sessionUuid: String? = null,
+
+    @SerializedName("tree_type")
+    val treeType: String = "oak"
 )
 
 data class LogSessionResponse(
@@ -279,7 +282,67 @@ data class LogSessionResponse(
     val sessionId: Int? = null,
 
     @SerializedName("today_total_minutes")
-    val todayTotalMinutes: Int? = null
+    val todayTotalMinutes: Int? = null,
+
+    @SerializedName("trees_grown")
+    val treesGrown: Int? = null,
+
+    @SerializedName("trees_withered")
+    val treesWithered: Int? = null,
+
+    @SerializedName("total_completed_minutes")
+    val totalCompletedMinutes: Int? = null,
+
+    @SerializedName("stem_segments")
+    val stemSegments: Int? = null,
+
+    @SerializedName("leaf_clusters")
+    val leafClusters: Int? = null,
+
+    @SerializedName("withered_count")
+    val witheredCount: Int? = null,
+
+    @SerializedName("stems_count")
+    val stemsCount: Int? = null,
+
+    @SerializedName("branches_count")
+    val branchesCount: Int? = null,
+
+    @SerializedName("leaves_count")
+    val leavesCount: Int? = null,
+
+    @SerializedName("fruits_count")
+    val fruitsCount: Int? = null,
+
+    @SerializedName("today_focus_minutes")
+    val todayFocusMinutes: Int? = null,
+
+    @SerializedName("today_tree_stage")
+    val todayTreeStage: Int? = null,
+
+    @SerializedName("today_tree_stage_label")
+    val todayTreeStageLabel: String? = null,
+
+    @SerializedName("today_stems_count")
+    val todayStemsCount: Int? = null,
+
+    @SerializedName("today_branches_count")
+    val todayBranchesCount: Int? = null,
+
+    @SerializedName("today_leaves_count")
+    val todayLeavesCount: Int? = null,
+
+    @SerializedName("today_fruits_count")
+    val todayFruitsCount: Int? = null,
+
+    @SerializedName("today_withered_count")
+    val todayWitheredCount: Int? = null,
+
+    @SerializedName("daily_forest")
+    val dailyForest: List<DailyForestTree> = emptyList(),
+
+    @SerializedName("tree_status")
+    val treeStatus: String? = null
 ) {
     val status: Boolean
         get() = rawStatus == true || rawStatus == "success" || (sessionId != null && sessionId > 0)
@@ -331,6 +394,15 @@ data class FocusSessionRecord(
 
     @SerializedName("session_uuid")
     val sessionUuid: String = "",
+
+    @SerializedName("tree_status")
+    val treeStatus: String = "",
+
+    @SerializedName("tree_type")
+    val treeType: String = "oak",
+
+    @SerializedName("client_date")
+    val clientDate: String = "",
 
     val isSynced: Boolean = true
 )
@@ -776,12 +848,46 @@ data class ResetStatsResponse(
 )
 
 @Immutable
+data class DailyForestTree(
+    @SerializedName("date") val date: String = "",
+    @SerializedName("total_minutes") val totalMinutes: Int = 0,
+    @SerializedName("stage") val stage: Int = 1,
+    @SerializedName("stage_label") val stageLabel: String = "Leaf Sprout",
+    @SerializedName("status") val status: String = "grown",
+    @SerializedName("clean_sessions") val cleanSessions: Int = 0,
+    @SerializedName("withered_sessions") val witheredSessions: Int = 0,
+    @SerializedName("stems_count") val stemsCount: Int = 0,
+    @SerializedName("branches_count") val branchesCount: Int = 0,
+    @SerializedName("leaves_count") val leavesCount: Int = 0,
+    @SerializedName("fruits_count") val fruitsCount: Int = 0
+)
+
+@Immutable
 data class StreakData(
     @SerializedName("user_id") val userId: Int = 1,
     @SerializedName("current_streak") val currentStreak: Int = 0,
     @SerializedName("longest_streak") val longestStreak: Int = 0,
     @SerializedName("focus_score") val focusScore: Int = 0,
     @SerializedName("consistency_score") val consistencyScore: Int = 0,
+    @SerializedName("trees_grown") val treesGrown: Int = 0,
+    @SerializedName("trees_withered") val treesWithered: Int = 0,
+    @SerializedName("total_completed_minutes") val totalCompletedMinutes: Int = 0,
+    @SerializedName("stem_segments") val stemSegments: Int = 0,
+    @SerializedName("leaf_clusters") val leafClusters: Int = 0,
+    @SerializedName("stems_count") val stemsCount: Int = 0,
+    @SerializedName("branches_count") val branchesCount: Int = 0,
+    @SerializedName("leaves_count") val leavesCount: Int = 0,
+    @SerializedName("fruits_count") val fruitsCount: Int = 0,
+    @SerializedName("withered_count") val witheredCount: Int = 0,
+    @SerializedName("today_focus_minutes") val todayFocusMinutes: Int = 0,
+    @SerializedName("today_tree_stage") val todayTreeStage: Int = 0,
+    @SerializedName("today_tree_stage_label") val todayTreeStageLabel: String = "Ready to Sprout",
+    @SerializedName("today_stems_count") val todayStemsCount: Int = 0,
+    @SerializedName("today_branches_count") val todayBranchesCount: Int = 0,
+    @SerializedName("today_leaves_count") val todayLeavesCount: Int = 0,
+    @SerializedName("today_fruits_count") val todayFruitsCount: Int = 0,
+    @SerializedName("today_withered_count") val todayWitheredCount: Int = 0,
+    @SerializedName("daily_forest") val dailyForest: List<DailyForestTree> = emptyList(),
     @SerializedName("total_sessions_completed") val totalSessionsCompleted: Int = 0,
     @SerializedName("active_focus_days") val activeFocusDays: Int = 0,
     @SerializedName("first_focus_date") val firstFocusDate: String? = null,

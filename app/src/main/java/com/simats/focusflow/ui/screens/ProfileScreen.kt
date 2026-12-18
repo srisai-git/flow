@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Psychology
@@ -61,6 +62,7 @@ import com.simats.focusflow.data.repository.ProductivityRepository
 import com.simats.focusflow.data.session.FocusStatsStore
 import com.simats.focusflow.data.session.SessionManager
 import com.simats.focusflow.ui.components.AmbientMeshGlowHeader
+import com.simats.focusflow.ui.components.FlowGardenSection
 import com.simats.focusflow.ui.components.FlowLoadingIndicator
 import com.simats.focusflow.ui.components.FocusActivitySection
 import com.simats.focusflow.ui.components.bounceClick
@@ -103,6 +105,7 @@ fun ProfileScreen(
     onNavigateToExport: () -> Unit = {},
     onNavigateToAboutFlow: () -> Unit = {},
     onNavigateToEditProfile: () -> Unit = {},
+    onNavigateToFlowGarden: () -> Unit = {},
     onLogout: () -> Unit = {},
     viewModel: ProfileViewModel = viewModel()
 ) {
@@ -338,23 +341,15 @@ fun ProfileScreen(
                     modifier = Modifier.weight(1f)
                 )
 
-                android.util.Log.d("FLOW_SCORE", "Profile UI rendered consistencyScore=${focusStats.consistencyScore}, currentStreak=${focusStats.currentStreak}")
                 StatSummaryCard(
-                    icon = Icons.Default.Star,
-                    value = "${focusStats.consistencyScore}%",
-                    label = if (focusStats.currentStreak > 0) "${focusStats.currentStreak}d Streak" else "Consistency",
+                    icon = Icons.Default.Park,
+                    value = "${focusStats.treesGrown}",
+                    label = "Trees Grown",
                     iconTint = Color(0xFF10B981),
-                    onClick = { showStreakDetailSheet = true },
+                    onClick = onNavigateToFlowGarden,
                     modifier = Modifier.weight(1f)
                 )
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            FocusActivitySection(
-                activityLogs = activityLogs,
-                last7DaysActivity = focusStats.last7DaysActivity
-            )
 
             Spacer(modifier = Modifier.height(28.dp))
 

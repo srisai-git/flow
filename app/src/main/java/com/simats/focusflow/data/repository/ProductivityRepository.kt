@@ -132,7 +132,8 @@ class ProductivityRepository(
                         status = session.status,
                         startedAt = session.startedAt,
                         completedAt = session.completedAt,
-                        sessionUuid = session.sessionUuid
+                        sessionUuid = session.sessionUuid,
+                        treeType = com.simats.focusflow.data.session.FocusStatsStore.treeTypeForDuration(session.durationMinutes)
                     )
                     val response = try {
                         apiService.saveSession(request)
@@ -500,7 +501,8 @@ class ProductivityRepository(
         statusReason: String? = null,
         clientDate: String? = null,
         status: String = "completed",
-        sessionUuid: String = java.util.UUID.randomUUID().toString()
+        sessionUuid: String = java.util.UUID.randomUUID().toString(),
+        treeType: String = com.simats.focusflow.data.session.FocusStatsStore.treeTypeForDuration(durationMinutes)
     ): Result<LogSessionResponse> = withContext(Dispatchers.IO) {
         val effectiveActivity = activityType?.trim()?.ifBlank { null }
             ?: tag?.trim()?.ifBlank { null }
@@ -550,7 +552,8 @@ class ProductivityRepository(
                 startedAt = startTime,
                 completedAt = endTime,
                 clientDate = effectiveClientDate,
-                sessionUuid = sessionUuid
+                sessionUuid = sessionUuid,
+                treeType = treeType
             )
             val response = try {
                 apiService.saveSession(request)

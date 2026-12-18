@@ -63,6 +63,7 @@ class FocusBlockerAccessibilityService : AccessibilityService() {
         if (targetPkg != null) {
             val blockedLabel = UsageStatsHelper.getAppLabel(applicationContext, targetPkg)
             com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolation = true
+            com.simats.focusflow.ui.viewmodel.TimerViewModel.hasSessionViolationFlow.value = true
             com.simats.focusflow.ui.viewmodel.TimerViewModel.sessionViolationReason = "Blocked app opened: $blockedLabel"
             performGlobalAction(GLOBAL_ACTION_HOME)
 

@@ -339,6 +339,8 @@ class TimerViewModel(
         @Volatile
         var hasSessionViolation: Boolean = false
 
+        val hasSessionViolationFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+
         @Volatile
         var sessionViolationReason: String = ""
 
@@ -353,6 +355,7 @@ class TimerViewModel(
     fun markStrictViolation() {
         isStrictClean = false
         hasSessionViolation = true
+        hasSessionViolationFlow.value = true
         if (sessionViolationReason.isBlank()) {
             sessionViolationReason = "Blocked app opened"
         }
@@ -361,6 +364,7 @@ class TimerViewModel(
     fun startTimer() {
         isStrictClean = true
         hasSessionViolation = false
+        hasSessionViolationFlow.value = false
         sessionViolationReason = ""
         activeSessionId = java.util.UUID.randomUUID().toString()
         isSessionPersisted.set(false)

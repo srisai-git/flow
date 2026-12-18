@@ -73,6 +73,7 @@ import com.simats.focusflow.ui.screens.DistractionAnalysisScreen
 import com.simats.focusflow.ui.screens.EditProfileScreen
 import com.simats.focusflow.ui.screens.EditTaskScreen
 import com.simats.focusflow.ui.screens.ExportDataScreen
+import com.simats.focusflow.ui.screens.FlowGardenScreen
 import com.simats.focusflow.ui.screens.FocusTimeAnalysisScreen
 import com.simats.focusflow.ui.screens.ForgotPasswordScreen
 import com.simats.focusflow.ui.screens.GrootAiScreen
@@ -464,6 +465,7 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToFocusAnalysis = { navController.navigate("focus_time_analysis") },
                                 onNavigateToDistraction = { navController.navigate("distraction_analysis") },
                                 onNavigateToProgressConsistency = { navController.navigate("progress_consistency") },
+                                onNavigateToFlowGarden = { navController.navigate("flow_garden") },
                                 onNavigateToPomodoro = { navController.navigate("pomodoro_screen") }
                             )
                         }
@@ -483,6 +485,7 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToFocusAnalysis = { navController.navigate("focus_time_analysis") },
                                 onNavigateToDistraction = { navController.navigate("distraction_analysis") },
                                 onNavigateToProgressConsistency = { navController.navigate("progress_consistency") },
+                                onNavigateToFlowGarden = { navController.navigate("flow_garden") },
                                 onNavigateToPomodoro = { navController.navigate("pomodoro_screen") }
                             )
                         }
@@ -554,7 +557,8 @@ class MainActivity : ComponentActivity() {
                         }
                         composable(Screen.Timer.route) {
                             TimerScreen(
-                                onNavigateBack = { navController.popBackStack() }
+                                onNavigateBack = { navController.popBackStack() },
+                                onNavigateToGarden = { navController.navigate("flow_garden") }
                             )
                         }
                         composable(Screen.Habits.route) {
@@ -622,6 +626,7 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToExport = { navController.navigate("export_data") },
                                 onNavigateToAboutFlow = { navController.navigate("about_flow") },
                                 onNavigateToEditProfile = { navController.navigate("edit_profile") },
+                                onNavigateToFlowGarden = { navController.navigate("flow_garden") },
                                 onLogout = {
                                     coroutineScope.launch {
                                         try {
@@ -767,6 +772,12 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("progress_consistency") {
                             ProgressConsistencyScreen(onBack = { navController.popBackStack() })
+                        }
+                        composable("flow_garden") {
+                            FlowGardenScreen(
+                                onBack = { navController.popBackStack() },
+                                onStartFocus = { navController.navigate(Screen.Timer.route) }
+                            )
                         }
                         composable("pomodoro_screen") {
                             PomodoroScreen(onNavigateBack = { navController.popBackStack() })
